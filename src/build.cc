@@ -933,7 +933,8 @@ ExitStatus Builder::Build(string* err) {
     if (config_.dry_run)
       command_runner_.reset(new DryRunCommandRunner);
     else
-      command_runner_.reset(CommandRunner::factory(config_, jobserver_.get()));
+      command_runner_.reset(
+          CommandRunner::factory(config_, status_, jobserver_.get()));
     ;
   }
 

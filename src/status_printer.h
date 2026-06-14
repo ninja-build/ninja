@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <memory>
 #include <queue>
+#include <string>
+#include <vector>
 
 #include "eval_env.h"
 #include "exit_status.h"
@@ -39,6 +41,7 @@ struct StatusPrinter : Status {
                                  const std::string& output) override;
   void BuildStarted() override;
   void BuildFinished() override;
+  int Report() override;
 
   void NewLine() override;
   void Info(const char* msg, ...) override;
@@ -65,10 +68,53 @@ struct StatusPrinter : Status {
 
  private:
   void PrintStatus(const Edge* edge, int64_t time_millis);
+  /// The status line of an edge: the progress followed by |description|, or
+  /// what `--status` asks for.
+  std::string FormatStatus(const std::string& description, int64_t time_millis);
+
+  /// An edge shown in the multi-line status (`-m`).
+  struct RunningEdge {
+    const Edge* edge;
+    /// Start order, shown as [sequence/total].
+    int sequence;
+    /// As returned by GetTimeMillis().
+    int64_t start_time_millis;
+    std::string description;
+  };
+
+  void MultiLineEdgeStarted(const Edge* edge);
+  void MultiLineEdgeFinished(const Edge* edge, bool has_output);
+  /// The line of |running| in the status block, padded to |width| columns.
+  std::string MultiLineStatus(const RunningEdge& running,
+                              int64_t elapsed_millis, size_t width) const;
+  /// Maximal width of the status block.
+  size_t MultiLineColumns() const;
+  void UpdateTerminalSize();
+  /// Replace the status block by |text|, which stays on screen, so that
+  /// regular output can follow it.
+  void ReplaceBlock(const std::string& text);
+  /// Draw the status block over the previous one.
+  void DrawFrame();
 
   const BuildConfig& config_;
 
   int started_edges_, finished_edges_, total_edges_, running_edges_;
+
+  /// Whether to show one line per running edge (`-m` on a capable terminal).
+  bool multi_line_status_ = false;
+  /// Running edges in start order, except the ones using the console.
+  std::vector<RunningEdge> running_;
+  /// Description of the last finished edge, unless its status was printed
+  /// with its output.
+  std::string last_finished_;
+  /// Number of lines of the status block currently on screen.
+  size_t block_width_ = 0;
+  int block_lines_ = 0;
+  int64_t last_draw_millis_ = 0;
+  /// Whether an edge finished since the last frame.
+  bool edge_finished_ = false;
+  size_t term_cols_ = 0;
+  size_t max_running_lines_ = 0;
 
   /// How much wall clock elapsed so far?
   int64_t time_millis_ = 0;

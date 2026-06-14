@@ -404,6 +404,136 @@ ninja: build stopped: subcommand failed.
                      flags="--status '[$description] (${finished}/${total})'")
         self.assertEqual(output, '[echo a] (1/1)\x1b[K\ndo thing\n')
 
+    def test_multiline_flag(self) -> None:
+        long_title = 'component/subdir/very/long/job/title/that/should/keep/the/right_side/of/the_name'
+        output = run(
+            f'''rule echo
+  command = printf "done"
+  description = {long_title}
+
+build a: echo
+''',
+            flags='-m',
+            raw_output=True)
+        # While running: start order and elapsed time.
+        running_line = '[1/1] component/subdir/very/long/jo...ould/keep/the/right_side/of/the_name 0.0s'
+        # Once finished: the regular status, which is the build progress.
+        finished_line = '[1/1] component/subdir/very/long/job/t...should/keep/the/right_side/of/the_name'
+        self.assertEqual(len(running_line), 79)
+        self.assertEqual(len(finished_line), 79)
+        self.assertEqual(
+            output,
+            f'{running_line}\x1b[K\r\n'
+            f'\x1b[1A\x1b[J{finished_line}\r\n'
+            'done\r\n')
+
+    def test_multiline_needs_terminal(self) -> None:
+        'Is -m ignored when not on a terminal, even with forced colors?'
+        env = dict(default_env, CLICOLOR_FORCE='1')
+        self.assertEqual(
+            run(Output.BUILD_SIMPLE_ECHO, flags='-m', pipe=True, env=env),
+            '[1/1] echo a\ndo thing\n')
+
+    def test_multiline_console_pool(self) -> None:
+        'Is the output of a console job left alone by the status block?'
+        output = run(
+'''rule con
+  command = echo $out && sleep 0.3 && echo $out
+  description = con $out
+  pool = console
+rule slow
+  command = sleep 0.5
+  description = slow $out
+
+build a: con
+build b: slow
+''',
+            flags='-j2 -m',
+            raw_output=True)
+        self.assertRegex(output, r'^\[0/2\] con a\r\na\r\na\r\n\[2/2\] slow b \d')
+
+    def test_multiline_final_status(self) -> None:
+        'Are only running edges shown, then the regular status at the end?'
+        plan = '''rule slow
+  command = sleep $t
+  description = slow $out
+
+build a: slow
+  t = 0.1
+build b: slow
+  t = 0.5
+'''
+        output = run(plan, flags='-j2 -m', raw_output=True)
+        # A running edge is followed by its elapsed time.
+        self.assertNotRegex(output, r'slow a(?! \d)')
+        self.assertTrue(output.endswith('\x1b[1A\x1b[J[2/2] slow b\r\n'))
+
+        output = run(
+            plan, flags="-j2 -m --status '<$finished of $total> $description'",
+            raw_output=True)
+        self.assertTrue(output.endswith('\x1b[1A\x1b[J<2 of 2> slow b\r\n'))
+
+    def test_multiline_aligns_elapsed_times(self) -> None:
+        'Are the lines padded to the longest one so far?'
+        plan = '''rule slow
+  command = sleep $t
+  description = slow $out
+
+build a: slow
+  t = 0.5
+build longer_b: slow
+  t = 0.1
+build all: phony a longer_b
+default all
+'''
+        output = run(plan, flags='-j2 -m', raw_output=True)
+        self.assertTrue(output.startswith(
+            '[1/2] slow a....... 0.0s\x1b[K\r\n'
+            '[2/2] slow longer_b 0.0s\x1b[K\r\n'))
+        # The block does not shrink once the longest edge finished.
+        self.assertRegex(output, r'\[1/2\] slow a\.{7} 0\.[2-4]s')
+        self.assertNotIn('slow a 0.', output)
+
+    def test_multiline_redraw_is_throttled(self) -> None:
+        'Is the status block redrawn on a timer, not for each edge?'
+        edges = 200
+        plan = 'rule t\n  command = true\n  description = t $out\n'
+        plan += ''.join(f'build o{i}: t\n' for i in range(edges))
+        output = run(plan, flags='-j8 -m', raw_output=True)
+        self.assertLess(len(re.findall(r'\x1b\[\d+A', output)), edges // 2)
+
+    def test_multiline_single_hidden_edge(self) -> None:
+        output = run(
+'''rule echo
+  command = sleep 1 && echo $out
+  description = echo $out
+
+build a: echo
+build b: echo
+build c: echo
+build d: echo
+build e: echo
+build f: echo
+build g: echo
+build h: echo
+build i: echo
+''',
+            flags='-j9 -m',
+            raw_output=True)
+        self.assertRegex(
+            output,
+            r'(?s)^'
+            r'\[1/9\] echo a 0\.\ds\x1b\[K\r\n'
+            r'\[2/9\] echo b 0\.\ds\x1b\[K\r\n'
+            r'\[3/9\] echo c 0\.\ds\x1b\[K\r\n'
+            r'\[4/9\] echo d 0\.\ds\x1b\[K\r\n'
+            r'\[5/9\] echo e 0\.\ds\x1b\[K\r\n'
+            r'\[6/9\] echo f 0\.\ds\x1b\[K\r\n'
+            r'\[7/9\] echo g 0\.\ds\x1b\[K\r\n'
+            r'\[8/9\] echo h 0\.\ds\x1b\[K\r\n'
+            r'\[9/9\] echo i 0\.\ds\x1b\[K\r\n')
+        self.assertNotIn('... and 1 more', output)
+
     def test_status_flag_unknown_variable(self) -> None:
         'Does --status fail clearly on an unknown variable?'
         self._test_expected_error(

@@ -28,6 +28,12 @@ struct LinePrinter {
 
   bool supports_color() const { return supports_color_; }
 
+  /// Whether escape sequences that move the cursor can be used. Unlike colors,
+  /// this cannot be forced through the environment.
+  bool supports_cursor_movement() const { return supports_cursor_movement_; }
+
+  bool is_console_locked() const { return console_locked_; }
+
   enum LineType {
     FULL,
     ELIDE
@@ -49,6 +55,9 @@ struct LinePrinter {
 
   /// Whether we can use ISO 6429 (ANSI) color sequences.
   bool supports_color_;
+
+  /// Whether we can use ANSI sequences that move the cursor.
+  bool supports_cursor_movement_;
 
   /// Whether the caret is at the beginning of a blank line.
   bool have_blank_line_;

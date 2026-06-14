@@ -329,7 +329,7 @@ Subprocess *SubprocessSet::Add(const string& command, bool use_console) {
 }
 
 #ifdef USE_PPOLL
-SubprocessSet::WorkResult SubprocessSet::DoWork() {
+SubprocessSet::WorkResult SubprocessSet::DoWork(int timeout_millis) {
   vector<pollfd> fds;
   nfds_t nfds = 0;
   WorkResult work_result = WorkResult::NoWork;
@@ -361,7 +361,10 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 
   interrupted_ = 0;
   s_sigchld_received = 0;
-  int ret = ppoll(&fds.front(), nfds, NULL, &old_mask_);
+  timespec timeout = { timeout_millis / 1000,
+                       (timeout_millis % 1000) * 1000000L };
+  int ret = ppoll(&fds.front(), nfds, timeout_millis < 0 ? nullptr : &timeout,
+                  &old_mask_);
   // Note: This can remove console processes from the running set, but that is
   // not a problem for the pollfd set, as console processes are not part of the
   // pollfd set (they don't have a fd).
@@ -415,7 +418,7 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 }
 
 #else  // !defined(USE_PPOLL)
-SubprocessSet::WorkResult SubprocessSet::DoWork() {
+SubprocessSet::WorkResult SubprocessSet::DoWork(int timeout_millis) {
   fd_set set;
   int nfds = 0;
   FD_ZERO(&set);
@@ -439,7 +442,10 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 
   interrupted_ = 0;
   s_sigchld_received = 0;
-  int ret = pselect(nfds, (nfds > 0 ? &set : nullptr), 0, 0, 0, &old_mask_);
+  timespec timeout = { timeout_millis / 1000,
+                       (timeout_millis % 1000) * 1000000L };
+  int ret = pselect(nfds, (nfds > 0 ? &set : nullptr), 0, 0,
+                    timeout_millis < 0 ? nullptr : &timeout, &old_mask_);
   CheckConsoleProcessTerminated(&work_result);
   if (ret == -1) {
     if (errno != EINTR) {

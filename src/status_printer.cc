@@ -29,12 +29,20 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
+#else
+#include <sys/ioctl.h>
+#include <unistd.h>
 #endif
+
+#include <algorithm>
 
 #include "build.h"
 #include "debug_flags.h"
+#include "elide_middle.h"
 #include "exit_status.h"
 #include "lexer.h"
+#include "metrics.h"
 #include "util.h"
 
 using namespace std;
@@ -54,6 +62,21 @@ struct StatusFormatEnv : public Env {
     return printer->FormatStatusVariable(var);
   }
 };
+
+/// Delay between two redraws of the multi-line status. Elapsed times are
+/// shown in tenths of a second, so nothing is gained by going faster.
+const int64_t kMultiLineRefreshMillis = 100;
+
+/// Shorter delay used to show that an edge finished. Not zero: writing to the
+/// console is slow, particularly on Windows, and redrawing for each edge
+/// would make it the bottleneck of a build with many short edges.
+const int64_t kMultiLineUpdateMillis = 50;
+
+/// Width of the multi-line status when the terminal width is unknown.
+const size_t kMultiLineDefaultColumns = 80;
+
+/// The multi-line status does not have more lines than this.
+const size_t kMultiLineMaxEdges = 9;
 }  // namespace
 
 Status* Status::factory(const BuildConfig& config) {
@@ -67,6 +90,12 @@ StatusPrinter::StatusPrinter(const BuildConfig& config)
   // Don't do anything fancy in verbose mode.
   if (config_.verbosity != BuildConfig::NORMAL)
     printer_.set_smart_terminal(false);
+
+  if (config_.multiline_console && config_.verbosity == BuildConfig::NORMAL &&
+      printer_.supports_cursor_movement()) {
+    multi_line_status_ = true;
+    UpdateTerminalSize();
+  }
 
   if (config.progress_status_format) {
     // --status uses Ninja-style variable expansion ($var / ${var}).
@@ -120,7 +149,9 @@ void StatusPrinter::BuildEdgeStarted(const Edge* edge,
   ++running_edges_;
   time_millis_ = start_time_millis;
 
-  if (edge->use_console() || printer_.is_smart_terminal())
+  if (multi_line_status_)
+    MultiLineEdgeStarted(edge);
+  else if (edge->use_console() || printer_.is_smart_terminal())
     PrintStatus(edge, start_time_millis);
 
   if (edge->use_console())
@@ -229,8 +260,11 @@ void StatusPrinter::BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
   if (config_.verbosity == BuildConfig::QUIET)
     return;
 
-  if (!edge->use_console())
+  if (multi_line_status_) {
+    MultiLineEdgeFinished(edge, exit_code != ExitSuccess || !output.empty());
+  } else if (!edge->use_console()) {
     PrintStatus(edge, end_time_millis);
+  }
 
   --running_edges_;
 
@@ -290,7 +324,209 @@ void StatusPrinter::BuildStarted() {
 
 void StatusPrinter::BuildFinished() {
   printer_.SetConsoleLocked(false);
+  if (multi_line_status_) {
+    // Edges are still running here when the build got interrupted.
+    running_.clear();
+    // Replace the block by the regular status of the last finished edge, as
+    // left on screen in single-line mode.
+    string status;
+    if (!last_finished_.empty()) {
+      status = FormatStatus(last_finished_, time_millis_);
+      ElideMiddleInPlace(status, MultiLineColumns());
+      status += "\n";
+      last_finished_.clear();
+    }
+    ReplaceBlock(status);
+  }
   printer_.PrintOnNewLine("");
+}
+
+int StatusPrinter::Report() {
+  // A console job owns the terminal: do not draw over its output.
+  if (!multi_line_status_ || printer_.is_console_locked())
+    return -1;
+
+  // This is not done when an edge finishes, but here, once the edges
+  // replacing it are started: the block would lose its last line and get it
+  // back a moment later.
+  int64_t delay = kMultiLineRefreshMillis;
+  if (block_lines_ == 0)
+    delay = 0;  // Output was printed over the block.
+  else if (edge_finished_)
+    delay = kMultiLineUpdateMillis;
+
+  const int64_t elapsed = GetTimeMillis() - last_draw_millis_;
+  if (elapsed < delay)
+    return static_cast<int>(delay - elapsed);
+  DrawFrame();
+  return kMultiLineRefreshMillis;
+}
+
+void StatusPrinter::MultiLineEdgeStarted(const Edge* edge) {
+  if (explanations_) {
+    // Explanations are regular output, they cannot go inside the block.
+    ReplaceBlock("");
+    explanations_->ExplainEdge(edge);
+  }
+
+  RunningEdge running = { edge, started_edges_, GetTimeMillis(),
+                          edge->GetBinding("description") };
+  if (running.description.empty())
+    running.description = edge->GetBinding("command");
+
+  if (edge->use_console()) {
+    // The job is about to own the terminal: print its status for good, as in
+    // single-line mode.
+    last_finished_.clear();
+    ReplaceBlock(FormatStatus(running.description, time_millis_) + "\n");
+  } else {
+    running_.push_back(running);
+  }
+}
+
+void StatusPrinter::MultiLineEdgeFinished(const Edge* edge, bool has_output) {
+  vector<RunningEdge>::iterator running = running_.begin();
+  while (running != running_.end() && running->edge != edge)
+    ++running;
+  // The status of a console edge was printed when it started.
+  if (running == running_.end())
+    return;
+
+  last_finished_.clear();
+  if (has_output) {
+    // The output follows the regular status of its edge, which tells the
+    // progress of the build. The next frame draws the block below it.
+    string status = FormatStatus(running->description, time_millis_);
+    ElideMiddleInPlace(status, MultiLineColumns());
+    ReplaceBlock(status + "\n");
+  } else {
+    last_finished_ = running->description;
+  }
+  running_.erase(running);
+  edge_finished_ = true;
+}
+
+string StatusPrinter::MultiLineStatus(const RunningEdge& running,
+                                      int64_t elapsed_millis,
+                                      size_t width) const {
+  char prefix[32];
+  snprintf(prefix, sizeof(prefix), "[%d/%d] ", running.sequence, total_edges_);
+  string text = prefix + running.description;
+
+  char elapsed[32];
+  const int tenths = static_cast<int>(elapsed_millis / 100);
+  snprintf(elapsed, sizeof(elapsed), " %d.%ds", tenths / 10, tenths % 10);
+
+  const size_t columns = MultiLineColumns();
+  ElideMiddleInPlace(text, columns - min(columns, strlen(elapsed)));
+  // Align the elapsed times on the right with dots.
+  const size_t size = text.size() + strlen(elapsed);
+  if (size < width)
+    text.append(width - size, '.');
+  return text + elapsed;
+}
+
+size_t StatusPrinter::MultiLineColumns() const {
+  // Do not write in the last column, so that lines never wrap.
+  return (term_cols_ > 0 ? term_cols_ : kMultiLineDefaultColumns) - 1;
+}
+
+void StatusPrinter::UpdateTerminalSize() {
+  size_t rows = 0;
+  term_cols_ = 0;
+#ifdef _WIN32
+  CONSOLE_SCREEN_BUFFER_INFO csbi;
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
+    rows = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+    term_cols_ = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+  }
+#else
+  winsize size;
+  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0) {
+    rows = size.ws_row;
+    term_cols_ = size.ws_col;
+  }
+#endif
+  // The block must fit on screen to be overwritten: leave a row for the
+  // cursor.
+  max_running_lines_ = kMultiLineMaxEdges;
+  if (rows > 0)
+    max_running_lines_ = min(max(rows, size_t(2)) - 1, kMultiLineMaxEdges);
+}
+
+void StatusPrinter::ReplaceBlock(const string& text) {
+  if (printer_.is_console_locked()) {
+    // The block is not on screen, and output is buffered.
+    if (!text.empty())
+      printer_.PrintOnNewLine(text);
+    return;
+  }
+
+  string out;
+  if (block_lines_ > 0) {
+    out = "\x1B[" + std::to_string(block_lines_) + "A\x1B[J";
+    block_lines_ = 0;
+  } else if (text.empty()) {
+    return;
+  } else {
+    printer_.PrintOnNewLine("");
+  }
+  out += text;
+  fwrite(out.data(), 1, out.size(), stdout);
+  fflush(stdout);
+}
+
+void StatusPrinter::DrawFrame() {
+  UpdateTerminalSize();
+
+  // The whole frame goes out in one write: each one is a round trip to the
+  // console.
+  string frame;
+  if (block_lines_ > 0)
+    frame = "\x1B[" + std::to_string(block_lines_) + "A";
+  else
+    printer_.PrintOnNewLine("");
+
+  int lines = 0;
+  // Use the last line for the edges that do not fit, unless there is only
+  // one of them.
+  size_t shown = running_.size();
+  if (shown > max_running_lines_)
+    shown = max_running_lines_ - 1;
+  const int64_t now = GetTimeMillis();
+  // The block is as wide as its longest line so far: it does not shrink, so
+  // that the elapsed times do not move around.
+  size_t width = min(block_width_, MultiLineColumns());
+  for (size_t i = 0; i < shown; ++i) {
+    width = max(width, MultiLineStatus(running_[i],
+                                       now - running_[i].start_time_millis, 0)
+                           .size());
+  }
+  for (size_t i = 0; i < shown; ++i) {
+    frame += MultiLineStatus(running_[i], now - running_[i].start_time_millis,
+                             width) +
+             "\x1B[K\n";
+    ++lines;
+  }
+  if (shown < running_.size()) {
+    frame += "  ... and " + std::to_string(running_.size() - shown) +
+             " more\x1B[K\n";
+    ++lines;
+  }
+
+  // Lines are overwritten in place to avoid flicker, so only what is left of
+  // a taller block needs to be cleared.
+  if (lines < block_lines_)
+    frame += "\x1B[J";
+
+  if (!frame.empty()) {
+    fwrite(frame.data(), 1, frame.size(), stdout);
+    fflush(stdout);
+  }
+  block_lines_ = lines;
+  block_width_ = width;
+  last_draw_millis_ = now;
+  edge_finished_ = false;
 }
 
 string StatusPrinter::FormatProgressStatus(const char* progress_status_format,
@@ -519,29 +755,30 @@ void StatusPrinter::PrintStatus(const Edge* edge, int64_t time_millis) {
       || config_.verbosity == BuildConfig::NO_STATUS_UPDATE)
     return;
 
-  RecalculateProgressPrediction();
-
   bool force_full_command = config_.verbosity == BuildConfig::VERBOSE;
 
   string description = edge->GetBinding("description");
   if (description.empty() || force_full_command)
     description = edge->GetBinding("command");
 
-  string to_print;
+  printer_.Print(FormatStatus(description, time_millis),
+                 force_full_command ? LinePrinter::FULL : LinePrinter::ELIDE);
+}
+
+string StatusPrinter::FormatStatus(const string& description,
+                                   int64_t time_millis) {
+  RecalculateProgressPrediction();
+
   if (status_eval_) {
     // For `--status`, the description is only shown if the user includes
     // `$description` in the format string. In verbose mode (or when the
     // description is empty) `$description` resolves to the command, matching
     // the NINJA_STATUS / default behaviour.
     StatusFormatEnv env(this, description);
-    to_print = status_eval_->Evaluate(&env);
-  } else {
-    to_print = FormatProgressStatus(progress_status_format_, time_millis)
-        + description;
+    return status_eval_->Evaluate(&env);
   }
-
-  printer_.Print(to_print,
-                 force_full_command ? LinePrinter::FULL : LinePrinter::ELIDE);
+  return FormatProgressStatus(progress_status_format_, time_millis) +
+         description;
 }
 
 void StatusPrinter::NewLine() {

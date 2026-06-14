@@ -35,6 +35,12 @@ struct Status {
   virtual void BuildStarted() = 0;
   virtual void BuildFinished() = 0;
 
+  /// Called before waiting for commands, when all the commands that can run
+  /// have been started, to refresh a status that changes over time. Returns
+  /// the delay in milliseconds after which to call it again even if no
+  /// command finishes, negative if there is no need.
+  virtual int Report() = 0;
+
   /// Set the Explanations instance to use to report explanations,
   /// argument can be nullptr if no explanations need to be printed
   /// (which is the default).

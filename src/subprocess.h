@@ -116,7 +116,9 @@ struct SubprocessSet {
   };
 
   Subprocess* Add(const std::string& command, bool use_console = false);
-  WorkResult DoWork();
+  /// Returns NoWork after |timeout_millis| if nothing happened. A negative
+  /// value waits forever.
+  WorkResult DoWork(int timeout_millis = -1);
 
   Subprocess* NextFinished();
   bool HasFinished() const { return !finished_.empty(); }
