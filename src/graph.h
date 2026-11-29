@@ -16,6 +16,7 @@
 #define NINJA_GRAPH_H_
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
 #include <queue>
 #include <set>
@@ -351,53 +352,54 @@ struct ImplicitDepLoader {
 
 /// A lightweight range of an Edge's input nodes.
 ///
-/// A default-constructed `EdgeInputsRange` spans the entire
+/// An `EdgeInputsRange` constructed from just an `Edge*` spans the entire
 /// `edge->inputs_` vector.
 ///
-/// Memory safety
-/// beg_/end_ are index offsets, not iterators. Access
-/// always goes through index edge_->inputs_[...].
-/// The range stays valid even if edge_->inputs_ reallocates later
-/// (e.g. via dyndep loading)
-///   ***********************************************
-///   /* undefined behavior on realloc for edge->inputs_ in foo. */
-///   for (Node* i : edge->inputs_) foo(i);
-///   /* works fine even on realloc for edge->inputs_ in foo. */
-///   EdgeInputsRange range(edge);
-///   for (size_t i = 0; i < range.size(); ++i) foo(range[i]);
-///   ***********************************************
-/// Appending inputs to edge is safe, if new elements are guaranteed to be
-/// appended after end_.
-/// This matches for ranges that exclude order-only inputs (depfile-loaded
-/// inputs are implicit), where dyndep then appends further implicit inputs.
+/// The range is stored as an index offset and a size, not as iterators, and
+/// elements are always accessed through `edge->inputs_[...]`. It therefore
+/// stays valid when `edge->inputs_` reallocates, which makes it suitable for
+/// use with IndexedRange. See class IndexedRange for more details.
+///
+/// Modifications of edge->inputs_ must follow the rules of IndexedRange
+/// (insert only at or behind the end of the range).
 struct EdgeInputsRange {
-  using const_iterator = std::vector<Node*>::const_iterator;
+  using value_type = Node*;
+  using size_type = size_t;
+  using reference = value_type&;
+  using const_reference = const value_type&;
+  using pointer = value_type*;
+  using const_pointer = const value_type*;
+  using const_iterator = std::vector<value_type>::const_iterator;
 
   /// Create new instance covering all |edge| inputs.
   explicit EdgeInputsRange(Edge* edge)
-      : edge_(edge), beg_(0), end_(edge->inputs_.size()),
-        size_(edge->inputs_.size()) {}
+      : edge_(edge), beg_(0), size_(edge->inputs_.size()) {}
 
   EdgeInputsRange(Edge* edge, const_iterator beg, const_iterator end)
-      : edge_(edge), beg_(beg - edge->inputs_.begin()),
-        end_(end - edge->inputs_.begin()), size_(end_ - beg_) {}
-
-  static EdgeInputsRange Empty(Edge* edge) {
-    return EdgeInputsRange(edge, edge->inputs_.begin(), edge->inputs_.begin());
+      : edge_(edge), beg_(beg - edge->inputs_.cbegin()), size_(end - beg) {
+    assert(edge->inputs_.cbegin() <= beg);
+    assert(beg <= end);
+    assert(end <= edge->inputs_.cend());
   }
 
-  Node* operator[](size_t i) const { return edge_->inputs_[beg_ + i]; }
+  static EdgeInputsRange Empty(Edge* edge) {
+    return EdgeInputsRange(edge, edge->inputs_.cbegin(), edge->inputs_.cbegin());
+  }
+
+  reference operator[](size_t i) const {
+    assert(i < size_);
+    return edge_->inputs_[beg_ + i];
+  }
   size_t size() const { return size_; }
 
   Edge* GetEdge() const { return edge_; }
-  bool empty() const { return beg_ == end_; }
+  bool empty() const { return size_ == 0; }
 
  private:
   /// The edge whose input range is being viewed.
   Edge* edge_;
 
   size_t beg_;
-  size_t end_;
   size_t size_;
 };
 

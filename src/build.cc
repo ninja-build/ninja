@@ -388,11 +388,9 @@ bool Plan::CleanNode(DependencyScan* scan, Node* node,
   const bool dirty_init = node->dirty();
   node->set_dirty(false);
 
-  // Index access used: iterators may be invalidated.
-  const size_t size = node->out_edges().size();
-  for (size_t out_index = 0; out_index < size; ++out_index) {
-    Edge* out_edge = node->out_edges()[out_index];
-
+  // Index access used: iterators may be invalidated in
+  // DependencyScan::RecomputeDirtyRestatInput.
+  for (Edge* out_edge: IndexedRange(node->out_edges())) {
     // explanations for nodes' outputs are obsolete
     scan->RemoveExplanations(out_edge);
 
