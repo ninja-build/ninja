@@ -37,6 +37,7 @@
 #include "exit_status.h"
 #include "explanations.h"
 #include "graph.h"
+#include "indexed_range.h"
 #include "jobserver.h"
 #include "metrics.h"
 #include "state.h"
@@ -339,9 +340,9 @@ bool Plan::EdgeFinished(Edge* edge, EdgeResult result, string* err) {
   }
 
   // Check off any nodes we were waiting for with this edge.
-  for (vector<Node*>::iterator o = edge->outputs_.begin();
-       o != edge->outputs_.end(); ++o) {
-    if (!NodeFinished(*o, err))
+  // NodeFinished() may load dyndep, which appends to edge->outputs_.
+  for (Node* o : IndexedRange(edge->outputs_)) {
+    if (!NodeFinished(o, err))
       return false;
   }
   return true;
@@ -349,9 +350,9 @@ bool Plan::EdgeFinished(Edge* edge, EdgeResult result, string* err) {
 
 bool Plan::NodeFinished(Node* node, string* err) {
   // See if we we want any edges from this node.
-  for (vector<Edge*>::const_iterator oe = node->out_edges().begin();
-       oe != node->out_edges().end(); ++oe) {
-    map<Edge*, Want>::iterator want_e = want_.find(*oe);
+  // EdgeMaybeReady() may load dyndep, which appends to node->out_edges_.
+  for (Edge* oe : IndexedRange(node->out_edges())) {
+    map<Edge*, Want>::iterator want_e = want_.find(oe);
     if (want_e == want_.end())
       continue;
 
