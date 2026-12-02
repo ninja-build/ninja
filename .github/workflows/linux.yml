@@ -114,7 +114,7 @@ jobs:
     strategy:
       matrix:
         host-os: ["ubuntu-latest", "ubuntu-24.04-arm"]
-        image: ["ubuntu:22.04", "ubuntu:24.04"]
+        image: ["rockylinux/rockylinux:9", "rockylinux/rockylinux:10"]
       fail-fast: false
     defaults:
       run:
@@ -125,8 +125,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install dependencies
         run: |
-          apt update
-          apt install -y cmake python3-pytest ninja-build python3-pip clang libgtest-dev
+          dnf install -y dnf-plugins-core epel-release
+          dnf config-manager --set-enabled crb
+          dnf install -y gcc-c++ cmake python3-pytest ninja-build python3-pip clang gtest-devel
 
       - name: Configure (GCC)
         run: cmake -Bbuild-gcc -DCMAKE_BUILD_TYPE=Debug -G'Ninja Multi-Config'
@@ -172,7 +173,7 @@ jobs:
     strategy:
       matrix:
         host-os: ["ubuntu-latest", "ubuntu-24.04-arm"]
-        image: ["ubuntu:22.04", "ubuntu:24.04"]
+        image: ["rockylinux/rockylinux:9", "rockylinux/rockylinux:10"]
       fail-fast: false
     defaults:
       run:
@@ -185,8 +186,7 @@ jobs:
           persist-credentials: false #https://docs.zizmor.sh/audits/#artipacked
       - name: Install dependencies
         run: |
-          apt update
-          apt install -y g++ python3
+          dnf install -y gcc-c++ python3
       - name: ${{ matrix.host-os }} ${{ matrix.image }}
         run: |
           # Do not set --warnings-as-errors here as that triggers an irrelevant
