@@ -52,7 +52,7 @@ syn keyword ninjaPoolCommand contained containedin=ninjaPool  depth
 " Strings are parsed as follows:
 " lexer.in.cc, ReadEvalString()
 " simple_varname = [a-zA-Z0-9_-]+;
-" varname = [a-zA-Z0-9_.-]+;
+" varname = [a-zA-Z0-9_.+-]+;
 " $$ -> $
 " $\n -> line continuation
 " '$ ' -> escaped space
@@ -62,7 +62,7 @@ syn keyword ninjaPoolCommand contained containedin=ninjaPool  depth
 syn match   ninjaDollar "\$\$"
 syn match   ninjaWrapLineOperator "\$$"
 syn match   ninjaSimpleVar "\$[a-zA-Z0-9_-]\+"
-syn match   ninjaVar       "\${[a-zA-Z0-9_.-]\+}"
+syn match   ninjaVar       "\${[a-zA-Z0-9_.+-]\+}"
 
 " operators are:
 " variable assignment =

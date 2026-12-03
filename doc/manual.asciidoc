@@ -971,6 +971,9 @@ ISO-8859-1 input files ought to work.
 
 Comments begin with `#` and extend to the end of the line.
 
+Variable, rule, and pool names can contain ASCII letters, digits,
+underscores, periods, plus signs, and hyphens.
+
 Newlines are significant.  Statements like `build foo bar` are a set
 of space-separated tokens that end at the newline.  Newlines and
 spaces within a token must be escaped.
@@ -983,7 +986,9 @@ across a line break).
 
 `$` followed by text:: a variable reference.
 
-`${varname}`:: alternate syntax for `$varname`.
+`${varname}`:: variable reference with an explicit name. Use braces when the
+name contains a period or a plus sign. For example, `${c++}` expands the
+variable named `c++`, while `$c++` expands `c` followed by two plus signs.
 
 `$` followed by space:: a space.  (This is only necessary in lists of
 paths, where a space would otherwise separate filenames.  See below.)

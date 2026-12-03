@@ -138,7 +138,7 @@ Lexer::Token Lexer::ReadToken() {
 		128, 128, 128, 128, 128, 128, 128, 128,
 		128, 128, 128, 128, 128, 128, 128, 128,
 		160, 128, 128, 128, 128, 128, 128, 128,
-		128, 128, 128, 128, 128, 192, 192, 128,
+		128, 128, 128, 192, 128, 192, 192, 128,
 		192, 192, 192, 192, 192, 192, 192, 192,
 		192, 192, 128, 128, 128, 128, 128, 128,
 		128, 192, 192, 192, 192, 192, 192, 192,
@@ -168,43 +168,53 @@ Lexer::Token Lexer::ReadToken() {
 	};
 	yych = *p;
 	if (yybm[0+yych] & 32) goto yy6;
-	if (yych <= '^') {
-		if (yych <= ',') {
+	if (yych <= 'Z') {
+		if (yych <= '+') {
 			if (yych <= '\f') {
 				if (yych <= 0x00) goto yy1;
 				if (yych == '\n') goto yy4;
 				goto yy2;
 			} else {
-				if (yych <= '\r') goto yy5;
-				if (yych == '#') goto yy8;
-				goto yy2;
+				if (yych <= '"') {
+					if (yych <= '\r') goto yy5;
+					goto yy2;
+				} else {
+					if (yych <= '#') goto yy8;
+					if (yych <= '*') goto yy2;
+					goto yy9;
+				}
 			}
 		} else {
-			if (yych <= ':') {
+			if (yych <= '9') {
+				if (yych <= ',') goto yy2;
 				if (yych == '/') goto yy2;
-				if (yych <= '9') goto yy9;
-				goto yy11;
+				goto yy9;
 			} else {
-				if (yych <= '=') {
-					if (yych <= '<') goto yy2;
-					goto yy12;
-				} else {
-					if (yych <= '@') goto yy2;
-					if (yych <= 'Z') goto yy9;
+				if (yych <= '<') {
+					if (yych <= ':') goto yy11;
 					goto yy2;
+				} else {
+					if (yych <= '=') goto yy12;
+					if (yych <= '@') goto yy2;
+					goto yy9;
 				}
 			}
 		}
 	} else {
 		if (yych <= 'i') {
-			if (yych <= 'b') {
-				if (yych == '`') goto yy2;
-				if (yych <= 'a') goto yy9;
-				goto yy13;
+			if (yych <= 'a') {
+				if (yych == '_') goto yy9;
+				if (yych <= '`') goto yy2;
+				goto yy9;
 			} else {
-				if (yych == 'd') goto yy14;
-				if (yych <= 'h') goto yy9;
-				goto yy15;
+				if (yych <= 'c') {
+					if (yych <= 'b') goto yy13;
+					goto yy9;
+				} else {
+					if (yych <= 'd') goto yy14;
+					if (yych <= 'h') goto yy9;
+					goto yy15;
+				}
 			}
 		} else {
 			if (yych <= 'r') {
@@ -542,7 +552,7 @@ bool Lexer::ReadIdent(string* out) {
 		  0,   0,   0,   0,   0,   0,   0,   0,
 		  0,   0,   0,   0,   0,   0,   0,   0,
 		  0,   0,   0,   0,   0,   0,   0,   0,
-		  0,   0,   0,   0,   0, 128, 128,   0,
+		  0,   0,   0, 128,   0, 128, 128,   0,
 		128, 128, 128, 128, 128, 128, 128, 128,
 		128, 128,   0,   0,   0,   0,   0,   0,
 		  0, 128, 128, 128, 128, 128, 128, 128,
@@ -608,7 +618,7 @@ bool Lexer::ReadEvalString(EvalString* eval, bool path, string* err) {
 		 16,  16,  16,  16,  16,  16,  16,  16,
 		 16,  16,  16,  16,  16,  16,  16,  16,
 		 32,  16,  16,  16,   0,  16,  16,  16,
-		 16,  16,  16,  16,  16, 208, 144,  16,
+		 16,  16,  16, 144,  16, 208, 144,  16,
 		208, 208, 208, 208, 208, 208, 208, 208,
 		208, 208,   0,  16,  16,  16,  16,  16,
 		 16, 208, 208, 208, 208, 208, 208, 208,
