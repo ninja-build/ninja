@@ -40,6 +40,7 @@
 #endif
 
 #include <algorithm>
+#include <filesystem>
 #include <vector>
 
 #if defined(__APPLE__) || defined(__FreeBSD__)
@@ -754,7 +755,7 @@ map<string, CGroupSubSys> ParseSelfCGroup() {
   return cgroups;
 }
 
-int ParseCgroupV1(std::string& path) {
+int ParseCgroupV1(const std::string& path) {
   std::pair<int64_t, bool> quota = readCount(path + "/cpu.cfs_quota_us");
   if (!quota.second || quota.first == -1)
     return -1;
@@ -766,7 +767,9 @@ int ParseCgroupV1(std::string& path) {
   return quota.first / period.first;
 }
 
-int ParseCgroupV2(std::string& path) {
+// parse `cpu.max` file in cgroup2 folder, return CPU quota if it exists and
+// contains two numbers, -1 otherwise
+int ParseCpuMax(const std::string& path) {
   // Read CPU quota from cgroup v2
   std::ifstream cpu_max(path + "/cpu.max");
   if (!cpu_max.is_open()) {
@@ -804,8 +807,43 @@ int ParseCgroupV2(std::string& path) {
       *period_end != '\0' || period <= 0) {
     return -1;
   }
-  return quota / period;
+  // Round quota up
+  return (quota + period - 1) / period;
 }
+
+int ParseCgroupV2(const std::filesystem::path& path) {
+  int min_cpu = ParseCpuMax(path);
+
+  // cgroups 2 are hierarchical, if a process has the following hierarchy:
+  //    $ cat /proc/self/cgroup
+  //    0::/a/b/c/d
+  // to find our own CPU quota, we have to take the min of each parent's quota.
+  //
+  // Example:
+  // | path                            | cpu.max         | case             |
+  // |---------------------------------|-----------------|------------------|
+  // | /sys/fs/cgroup/a/b/c/d/cpu.max  | (file absent)   | no quota         |
+  // | /sys/fs/cgroup/a/b/c/cpu.max    | 800000 100000   | some quota (8)   |
+  // | /sys/fs/cgroup/a/b/cpu.max      | max 100000      | unlimited quota  |
+  // | /sys/fs/cgroup/a/cpu.max        | 500000 100000   | lower quota (5)  |
+  //
+  // Here the CPU quota is 5, and the quota of 8 is over-subscribed; missing
+  // cpu.max or `max` values do not restrict CPU quota.
+  std::filesystem::path cgroup{ "/sys/fs/cgroup/" };
+  std::error_code ec{};
+  std::filesystem::path relative{ std::filesystem::relative(path, cgroup, ec) };
+
+  if (!ec) {
+    for (const std::filesystem::path& seg : relative) {
+      if (const int cpu = ParseCpuMax(cgroup.native()); cpu != -1)
+        min_cpu = min_cpu == -1 ? cpu : std::min(min_cpu, cpu);
+      cgroup /= seg;
+    }
+  }
+
+  return min_cpu;
+}
+
 
 int ParseCPUFromCGroup() {
   auto subsystems = ParseSelfCGroup();
