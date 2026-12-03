@@ -135,7 +135,7 @@ Lexer::Token Lexer::ReadToken() {
 
     nul = "\000";
     simple_varname = [a-zA-Z0-9_-]+;
-    varname = [a-zA-Z0-9_.-]+;
+    varname = [a-zA-Z0-9_.+-]+;
 
     [ ]*"#"[^\000\n]*"\n" { continue; }
     [ ]*"\r\n" { token = NEWLINE;  break; }
