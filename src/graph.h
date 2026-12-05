@@ -188,7 +188,8 @@ struct Edge {
 
   Edge() = default;
 
-  /// Return true if all inputs' in-edges are ready.
+  /// Return true if all inputs' in-edges are ready and the dyndep file,
+  /// if any, is loaded.
   bool AllInputsReady() const;
 
   /// Expand all variables in a command and return it as a string.
