@@ -25,6 +25,7 @@
 #include "depfile_parser.h"
 #include "deps_log.h"
 #include "disk_interface.h"
+#include "indexed_range.h"
 #include "manifest_parser.h"
 #include "metrics.h"
 #include "state.h"
@@ -365,8 +366,8 @@ bool DependencyScan::RecomputeEdgesInputsDirty(
   // Visit all specified inputs before checking if any of them is ready.
   // Newly encountered edges may load dyndep files and gain
   // outputs that correspond to some of our inputs.
-  for (size_t i = 0; i < input_range.size(); ++i) {
-    if (!RecomputeNodeDirty(input_range[i], stack, validation_nodes, err))
+  for (Node* input_node : IndexedRange(input_range)) {
+    if (!RecomputeNodeDirty(input_node, stack, validation_nodes, err))
       return false;
   }
 
