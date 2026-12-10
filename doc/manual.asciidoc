@@ -222,12 +222,17 @@ outputs.  Including a file does not change the working directory: relative
 paths in `component/build.ninja` are resolved from Ninja's working
 directory (after any `-C`), not from `component/`.
 
-Give concurrent Ninja invocations separate build directories and outputs.
-They must not share the same <<ref_log,build log>> or `.ninja_deps` file;
-otherwise build records can
-be lost and a later build may repeat work.  A <<_gnu_jobserver_support,jobserver>>
-coordinates the number of concurrent jobs across processes.  It does not
-combine their build graphs or coordinate writes to shared logs or outputs.
+Give concurrent Ninja invocations separate output paths and build state.
+The <<ref_log,build log>> (`.ninja_log`) and dependency log (`.ninja_deps`)
+are stored in `builddir`, or in Ninja's working directory if `builddir` is
+unset.  Selecting a different manifest with `-f` does not separate
+these logs by itself.
+Use different working directories or set a distinct `builddir` in each
+manifest so the processes cannot overwrite each other's build records.
+Do not share output paths in either case.  A
+<<_gnu_jobserver_support,jobserver>> coordinates the number of concurrent
+jobs across processes.  It does not combine their build graphs or coordinate
+writes to shared logs or outputs.
 
 
 GNU Jobserver support
