@@ -363,10 +363,14 @@ than the _depth_ mode.
 executed in order, may be used to rebuild those targets, assuming that all
 output files are out of date. Use `-s` to only print the final command, not the chain.
 
-`inputs`:: given a list of targets, print a list of all inputs used to
-rebuild those targets. For compatibility reasons, inputs are shell-quoted by default.
-Use `--no-shell-escape` to disable quoting. See `ninja -t inputs --help` for all options.
-_Available since Ninja 1.11._
+`inputs`:: given a list of targets, print the inputs used to rebuild them.
+Phony outputs are omitted, but their inputs are included. The traversal skips
+validation edges. _Available since Ninja 1.11._
++
+By default, the displayed paths are shell-quoted and sorted alphabetically.
+Use `--dependency-order` to list prerequisites before inputs that depend on
+them. Use `--no-shell-escape` to print paths without quoting, and `--print0`
+to terminate each path with a NUL byte instead of a newline.
 
 `multi-inputs`:: print one or more sets of inputs required to build targets.
 Each line will consist of a target, a delimiter, an input and a terminator character.

@@ -867,11 +867,11 @@ int NinjaMain::ToolInputs(const Options* options, int argc, char* argv[]) {
     default:
       // clang-format off
       printf(
-"Usage '-t inputs [options] [targets]\n"
+"Usage: ninja -t inputs [options] [targets]\n"
 "\n"
-"List all inputs used for a set of targets, sorted in dependency order.\n"
-"Note that by default, results are shell escaped, and sorted alphabetically,\n"
-"and never include validation target paths.\n\n"
+"List the inputs used to build the given targets. By default, the displayed\n"
+"paths are shell escaped and sorted alphabetically. Phony outputs are omitted,\n"
+"but their inputs are included. The traversal skips validation edges.\n\n"
 "Options:\n"
 "  -h, --help          Print this message.\n"
 "  -0, --print0            Use \\0, instead of \\n as a line terminator.\n"
