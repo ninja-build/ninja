@@ -87,36 +87,50 @@ StatusPrinter::StatusPrinter(const BuildConfig& config)
 }
 
 void StatusPrinter::EdgeAddedToPlan(const Edge* edge) {
-  ++total_edges_;
-
   // Do we know how long did this edge take last time?
   if (edge->prev_elapsed_time_millis != -1) {
-    ++eta_predictable_edges_total_;
-    ++eta_predictable_edges_remaining_;
     eta_predictable_cpu_time_total_millis_ += edge->prev_elapsed_time_millis;
     eta_predictable_cpu_time_remaining_millis_ +=
         edge->prev_elapsed_time_millis;
+  }
+
+  if (edge->GetBindingBool("uncounted"))
+    return;
+
+  ++total_edges_;
+
+  if (edge->prev_elapsed_time_millis != -1) {
+    ++eta_predictable_edges_total_;
+    ++eta_predictable_edges_remaining_;
   } else
     ++eta_unpredictable_edges_remaining_;
 }
 
 void StatusPrinter::EdgeRemovedFromPlan(const Edge* edge) {
-  --total_edges_;
-
   // Do we know how long did this edge take last time?
   if (edge->prev_elapsed_time_millis != -1) {
-    --eta_predictable_edges_total_;
-    --eta_predictable_edges_remaining_;
     eta_predictable_cpu_time_total_millis_ -= edge->prev_elapsed_time_millis;
     eta_predictable_cpu_time_remaining_millis_ -=
         edge->prev_elapsed_time_millis;
+  }
+
+  if (edge->GetBindingBool("uncounted"))
+    return;
+
+  --total_edges_;
+
+  if (edge->prev_elapsed_time_millis != -1) {
+    --eta_predictable_edges_total_;
+    --eta_predictable_edges_remaining_;
   } else
     --eta_unpredictable_edges_remaining_;
 }
 
 void StatusPrinter::BuildEdgeStarted(const Edge* edge,
                                      int64_t start_time_millis) {
-  ++started_edges_;
+  if (!edge->GetBindingBool("uncounted"))
+    ++started_edges_;
+
   ++running_edges_;
   time_millis_ = start_time_millis;
 
@@ -210,18 +224,23 @@ void StatusPrinter::BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
                                       int64_t end_time_millis, ExitStatus exit_code,
                                       const string& output) {
   time_millis_ = end_time_millis;
-  ++finished_edges_;
 
   int64_t elapsed = end_time_millis - start_time_millis;
   cpu_time_millis_ += elapsed;
 
   // Do we know how long did this edge take last time?
-  if (edge->prev_elapsed_time_millis != -1) {
-    --eta_predictable_edges_remaining_;
+  if (edge->prev_elapsed_time_millis != -1)
     eta_predictable_cpu_time_remaining_millis_ -=
         edge->prev_elapsed_time_millis;
-  } else
-    --eta_unpredictable_edges_remaining_;
+
+
+  if (!edge->GetBindingBool("uncounted")) {
+    ++finished_edges_;
+    if (edge->prev_elapsed_time_millis != -1) {
+      --eta_predictable_edges_remaining_;
+    } else
+      --eta_unpredictable_edges_remaining_;
+  }
 
   if (edge->use_console())
     printer_.SetConsoleLocked(false);
