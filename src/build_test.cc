@@ -4577,6 +4577,151 @@ TEST_F(BuildTest, DyndepBuildMultiple) {
   EXPECT_EQ("touch out3", command_runner_.commands_ran_[3]);
 }
 
+TEST_F(BuildTest, DyndepPendingNotReadyAfterRecompute) {
+  // Verify that an edge whose dyndep file is not loaded yet does not
+  // look ready to its dependents after another dyndep file is loaded.
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"rule touch\n"
+"  command = touch $out\n"
+"rule cp\n"
+"  command = cp $in $out\n"
+"rule fail\n"
+"  command = fail $out\n"
+"build dd1: cp dd1-in\n"
+"build out1: touch || dd1\n"
+"  dyndep = dd1\n"
+"build out3: touch out1 out2\n"
+"build dd2: cp dd2-in || out1\n"
+"build out2: fail || dd2\n"
+"  dyndep = dd2\n"
+  ));
+  fs_.Create("dd1-in",
+"ninja_dyndep_version = 1\n"
+"build out1: dyndep\n"
+);
+  fs_.Create("out1", "");
+  fs_.Create("dd2-in", "");
+  fs_.Create("dd2",
+"ninja_dyndep_version = 1\n"
+"build out2: dyndep | in\n"
+);
+  fs_.Create("out2", "");
+  fs_.Tick();
+  fs_.Create("in", "");
+
+  // Enable concurrent builds so that out3, if scheduled too early, starts
+  // together with out2.
+  command_runner_.max_active_edges_ = 2;
+
+  // During the build dd1 is built and loaded.  The RecomputeDirty called
+  // after loading dd1 finds the edges for out1 and dd2 clean and ready.
+  // The builder loads dd2 when it finishes the edge for dd2, and it gets
+  // to out3 before that: the edge for out3 comes first among the out edges
+  // of out1.  By then the edge for out2 must not look ready, since loading
+  // dd2 makes out2 dirty.  The command for out2 fails, so out3 must never
+  // start.
+
+  std::string err;
+  EXPECT_TRUE(builder_.AddTarget("out3", &err));
+  ASSERT_EQ("", err);
+  EXPECT_EQ(builder_.Build(&err), ExitFailure);
+  EXPECT_EQ("subcommand failed", err);
+  ASSERT_EQ(2u, command_runner_.commands_ran_.size());
+  EXPECT_EQ("cp dd1-in dd1", command_runner_.commands_ran_[0]);
+  EXPECT_EQ("fail out2", command_runner_.commands_ran_[1]);
+}
+
+TEST_F(BuildTest, DyndepPendingNotFinishedAsClean) {
+  // Verify that an edge whose dyndep file is not loaded yet is not
+  // finished as clean when its inputs are ready before the file is loaded.
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"rule touch\n"
+"  command = touch $out\n"
+"rule cp\n"
+"  command = cp $in $out\n"
+"build dd1: cp dd1-in\n"
+"build out1: touch || dd1\n"
+"  dyndep = dd1\n"
+"build out2: touch || out1 dd2\n"
+"  dyndep = dd2\n"
+"build dd2: cp dd2-in || out1\n"
+  ));
+  fs_.Create("dd1-in",
+"ninja_dyndep_version = 1\n"
+"build out1: dyndep\n"
+);
+  fs_.Create("out1", "");
+  fs_.Create("dd2-in", "");
+  fs_.Create("dd2",
+"ninja_dyndep_version = 1\n"
+"build out2: dyndep | in\n"
+);
+  fs_.Create("out2", "");
+  fs_.Tick();
+  fs_.Create("in", "");
+
+  // During the build dd1 is built and loaded.  The RecomputeDirty called
+  // after loading dd1 finds the edges for out1 and dd2 clean and ready.
+  // The builder loads dd2 when it finishes the edge for dd2, and it gets
+  // to out2 before that: the edge for out2 comes first among the out edges
+  // of out1.  It must not finish that edge as clean, since loading dd2
+  // makes out2 dirty.
+
+  std::string err;
+  EXPECT_TRUE(builder_.AddTarget("out2", &err));
+  ASSERT_EQ("", err);
+  EXPECT_EQ(builder_.Build(&err), ExitSuccess);
+  EXPECT_EQ("", err);
+  ASSERT_EQ(2u, command_runner_.commands_ran_.size());
+  EXPECT_EQ("cp dd1-in dd1", command_runner_.commands_ran_[0]);
+  EXPECT_EQ("touch out2", command_runner_.commands_ran_[1]);
+}
+
+TEST_F(BuildTest, DyndepPendingNotStartedEarly) {
+  // Verify that a dirty edge whose dyndep file is not loaded yet does not
+  // start before the inputs that the file adds.
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"rule touch\n"
+"  command = touch $out\n"
+"rule cp\n"
+"  command = cp $in $out\n"
+"build dd1: cp dd1-in\n"
+"build out1: touch || dd1\n"
+"  dyndep = dd1\n"
+"build out2: touch || out1 dd2\n"
+"  dyndep = dd2\n"
+"build dd2: cp dd2-in || out1\n"
+"build in: touch\n"
+  ));
+  fs_.Create("dd1-in",
+"ninja_dyndep_version = 1\n"
+"build out1: dyndep\n"
+);
+  fs_.Create("out1", "");
+  fs_.Create("dd2-in", "");
+  fs_.Create("dd2",
+"ninja_dyndep_version = 1\n"
+"build out2: dyndep | in\n"
+);
+
+  // During the build dd1 is built and loaded.  The RecomputeDirty called
+  // after loading dd1 finds the edges for out1 and dd2 clean and ready.
+  // The builder loads dd2 when it finishes the edge for dd2, and it gets
+  // to out2 before that: the edge for out2 comes first among the out edges
+  // of out1.  It must not start out2 then, since loading dd2 adds the
+  // input "in", which has to be built first.
+
+  std::string err;
+  EXPECT_TRUE(builder_.AddTarget("out2", &err));
+  ASSERT_EQ("", err);
+  EXPECT_EQ(builder_.Build(&err), ExitSuccess);
+  EXPECT_EQ("", err);
+  ASSERT_EQ(3u, command_runner_.commands_ran_.size());
+  EXPECT_EQ("cp dd1-in dd1", command_runner_.commands_ran_[0]);
+  EXPECT_EQ("touch in", command_runner_.commands_ran_[1]);
+  EXPECT_EQ("touch out2", command_runner_.commands_ran_[2]);
+}
+
 TEST_F(BuildTest, Validation) {
   ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
     "build out: cat in |@ validate\n"
