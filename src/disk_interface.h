@@ -47,6 +47,11 @@ struct DiskInterface: public FileReader {
   /// other errors.
   virtual TimeStamp Stat(const std::string& path, std::string* err) const = 0;
 
+  /// Stat an input, also considering the symlink mtime where supported.
+  virtual TimeStamp StatInput(const std::string& path, std::string* err) const {
+    return Stat(path, err);
+  }
+
   /// Create a directory, returning false on failure.
   virtual bool MakeDir(const std::string& path) = 0;
 
@@ -74,6 +79,9 @@ struct RealDiskInterface : public DiskInterface {
   RealDiskInterface();
   virtual ~RealDiskInterface() {}
   TimeStamp Stat(const std::string& path, std::string* err) const override;
+#ifndef _WIN32
+  TimeStamp StatInput(const std::string& path, std::string* err) const override;
+#endif
   bool MakeDir(const std::string& path) override;
   bool WriteFile(const std::string& path, const std::string& contents,
                  bool crlf_on_windows) override;
