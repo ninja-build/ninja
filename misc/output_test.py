@@ -169,6 +169,32 @@ class Output(unittest.TestCase):
             self.assertEqual(cm.exception.returncode, exit_code)
         self.assertEqual(expected, actual)
 
+    def test_keep_going_failure_limit(self) -> None:
+        plan = '''\
+rule fail
+  command = exit 1
+  description = running $out
+rule finish
+  command = touch $out
+  description = running $out
+build a: fail
+build b: fail
+build c: fail
+build final: finish a b c
+default final
+'''
+        # Serial execution makes the number of started jobs deterministic.
+        for flags, expected_failures in (
+                ('-j1', 1), ('-j1 -k 2', 2), ('-j1 -k 0', 3)):
+            with self.subTest(flags=flags):
+                with self.assertRaises(subprocess.CalledProcessError) as cm:
+                    run(plan, flags, pipe=True, print_err_output=False)
+                self.assertEqual(cm.exception.returncode, 1)
+                output = cm.exception.cooked_output
+                self.assertEqual(len(re.findall(r'running [abc]$', output, re.M)),
+                                 expected_failures)
+                self.assertNotIn('running final', output)
+
     def test_issue_1418(self) -> None:
         self.assertEqual(run(
 '''rule echo
