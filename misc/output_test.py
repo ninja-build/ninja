@@ -24,10 +24,10 @@ default_env['TERM'] = ''
 NINJA_PATH = os.path.abspath('./ninja')
 
 def remove_non_visible_lines(raw_output: bytes) -> str:
-  # When running in a smart terminal, Ninja uses CR (\r) to
-  # return the cursor to the start of the current line, prints
-  # something, then uses `\x1b[K` to clear everything until
-  # the end of the line.
+  # In a smart terminal, Ninja uses CR (\r) to return the cursor
+  # to the start of the line. For short lines it prints the text
+  # and then uses `\x1b[K` to clear the rest of the line. Lines
+  # that could fill the terminal are cleared before printing.
   #
   # Thus printing 'FOO', 'BAR', 'ZOO' on the same line, then
   # jumping to the next one results in the following output
@@ -85,6 +85,7 @@ class BuildDir:
         raw_output: bool = False,
         env: T.Dict[str, str] = default_env,
         print_err_output = True,
+        columns: T.Optional[int] = None,
     ) -> str:
         """Run Ninja command, and get filtered output.
 
@@ -104,6 +105,8 @@ class BuildDir:
             something to stderr. (Otherwise, an error message from Ninja
             probably represents a failed test.)
 
+          columns: set the width of the pseudo-terminal before running Ninja.
+
         Returns:
           A UTF-8 string corresponding to the output (stdout only) of the
           Ninja command. By default, partial lines that were overwritten
@@ -111,6 +114,9 @@ class BuildDir:
           below.
         """
         ninja_cmd = '{} {}'.format(NINJA_PATH, flags if flags else '')
+        if columns is not None:
+            assert not pipe
+            ninja_cmd = f'stty cols {columns} && {ninja_cmd}'
         try:
             if pipe:
                 output = subprocess.check_output(
@@ -235,6 +241,13 @@ build a: cat
 ''', '-j3'),
 '''[1/1] cat cat.rsp cat.rsp > a\x1b[K
 ''')
+
+    def test_issue_2209(self) -> None:
+        # Erasing from the last column can erase the last character itself.
+        with BuildDir(self.BUILD_SIMPLE_ECHO) as b:
+            self.assertEqual(b.run(columns=12), '\x1b[K[1/1] echo a\ndo thing\n')
+            self.assertEqual(b.run(columns=10), '\x1b[K[1/...ho a\ndo thing\n')
+            self.assertEqual(b.run(columns=13), '[1/1] echo a\x1b[K\ndo thing\n')
 
     def test_issue_2499(self) -> None:
         # This verifies that Ninja prints its status line updates on a single
