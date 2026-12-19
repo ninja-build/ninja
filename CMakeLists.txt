@@ -193,6 +193,10 @@ endif()
 target_compile_features(libninja PUBLIC cxx_std_17)
 target_compile_features(libninja-re2c PUBLIC cxx_std_17)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+  target_link_libraries(libninja PUBLIC stdc++fs)
+endif()
+
 #Fixes GetActiveProcessorCount on MinGW
 if(MINGW)
   target_compile_definitions(libninja PRIVATE _WIN32_WINNT=0x0601 __USE_MINGW_ANSI_STDIO=1)
