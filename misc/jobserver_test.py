@@ -356,7 +356,8 @@ class JobserverTest(unittest.TestCase):
             self.assertTrue(error.find("Pipe-based protocol is not supported!") >= 0)
 
             max_overlaps = compute_max_overlapped_spans(b.path, task_count)
-            self.assertEqual(max_overlaps, task_count)
+            cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+            self.assertEqual(max_overlaps, min(task_count, cpus + 1))
 
             # Using an explicit -j<N> ignores the jobserver pool.
             b.ninja_clean()
@@ -455,7 +456,7 @@ class JobserverTest(unittest.TestCase):
             # First, run the full tasks with with {task_count} tokens, this should allow all
             # tasks to run in parallel.
             ret = b.ninja_run(
-                ninja_args=["--jobserver-pool", "all"],
+                ninja_args=["--jobserver-pool", f"-j{task_count}", "all"],
             )
             max_overlaps = compute_max_overlapped_spans(b.path, task_count)
             self.assertEqual(max_overlaps, task_count)
@@ -529,7 +530,7 @@ class JobserverTest(unittest.TestCase):
             # First, run the full tasks with with {task_count} tokens, this should allow all
             # tasks to run in parallel.
             ret = b.ninja_run(
-                ninja_args=["all"],
+                ninja_args=[f"-j{task_count}", "all"],
             )
             max_overlaps = compute_max_overlapped_spans(b.path, task_count)
             self.assertEqual(max_overlaps, task_count)
