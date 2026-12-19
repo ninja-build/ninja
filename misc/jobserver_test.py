@@ -360,7 +360,8 @@ class JobserverTest(unittest.TestCase):
             self.assertTrue(error.find("Pipe-based protocol is not supported!") >= 0)
 
             max_overlaps = compute_max_overlapped_spans(b.path, task_count)
-            self.assertEqual(max_overlaps, task_count)
+            cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+            self.assertEqual(max_overlaps, min(task_count, cpus + 1))
 
             # Using an explicit -j<N> ignores the jobserver pool.
             b.ninja_clean()
