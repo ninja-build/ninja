@@ -3690,7 +3690,6 @@ TEST_F(BuildWithDepsLogTest, RestatMissingDepfileDepslog) {
 }
 
 TEST_F(BuildTest, WrongOutputInDepfileCausesRebuild) {
-  string err;
   const char* manifest =
 "rule cc\n"
 "  command = cc $in\n"
@@ -3700,12 +3699,13 @@ TEST_F(BuildTest, WrongOutputInDepfileCausesRebuild) {
   fs_.Create("foo.c", "");
   fs_.Create("foo.o", "");
   fs_.Create("header.h", "");
+  fs_.Create("foo.o.d", "foo.o: header.h\n");
+
+  RebuildTarget("foo.o", manifest);
+  ASSERT_EQ(0u, command_runner_.commands_ran_.size());
+
   fs_.Create("foo.o.d", "bar.o.d: header.h\n");
-
-  ScopedFilePath build_log("build_log");
-  ScopedFilePath deps_file("ninja_deps");
-
-  RebuildTarget("foo.o", manifest, build_log.c_str(), deps_file.c_str());
+  RebuildTarget("foo.o", manifest);
   ASSERT_EQ(1u, command_runner_.commands_ran_.size());
 }
 
