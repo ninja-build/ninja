@@ -18,6 +18,8 @@
 #include <io.h>
 #include <windows.h>
 #include <direct.h>
+#else
+#include <sys/time.h>
 #endif
 
 #include "disk_interface.h"
@@ -255,6 +257,23 @@ TEST_F(DiskInterfaceTest, MakeDirs) {
   EXPECT_EQ(0, fclose(f2));
 #endif
 }
+
+#ifndef _WIN32
+TEST_F(DiskInterfaceTest, MakeDirsWithPreEpochParent) {
+  // A directory last modified before the epoch has a negative timestamp.
+  // That is a valid mtime, not a Stat() error.
+  ASSERT_TRUE(disk_.MakeDir("old"));
+  struct timeval times[2] = { { -86400, 0 }, { -86400, 0 } };
+  ASSERT_EQ(0, utimes("old", times));
+  string err;
+  ASSERT_LT(disk_.Stat("old", &err), 0);
+  ASSERT_EQ("", err);
+
+  EXPECT_TRUE(disk_.MakeDirs("old/new/a_file"));
+  EXPECT_GT(disk_.Stat("old/new", &err), 0);
+  EXPECT_EQ("", err);
+}
+#endif
 
 TEST_F(DiskInterfaceTest, RemoveFile) {
   const char* kFileName = "file-to-remove";
