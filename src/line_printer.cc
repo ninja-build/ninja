@@ -130,14 +130,17 @@ void LinePrinter::Print(string to_print, LineType type) {
       WriteConsoleOutput(console_, &char_data[0], buf_size, zero_zero, &target);
     }
 #else
-    // Limit output to width of the terminal if provided so we don't cause
-    // line-wrapping.
     winsize size;
-    if ((ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0) && size.ws_col) {
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col &&
+        to_print.size() >= size.ws_col) {
       ElideMiddleInPlace(to_print, size.ws_col);
+      // Some terminals leave the cursor on the last column. Clear first
+      // to keep the last character and still remove stale text when ANSI
+      // color sequences make the visible line shorter than its byte count.
+      printf("\x1B[K%s", to_print.c_str());
+    } else {
+      printf("%s\x1B[K", to_print.c_str());
     }
-    printf("%s", to_print.c_str());
-    printf("\x1B[K");  // Clear to end of line.
     fflush(stdout);
 #endif
 
