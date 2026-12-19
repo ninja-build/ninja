@@ -716,6 +716,12 @@ default baz
 This causes Ninja to build the `foo`, `bar` and `baz` targets by
 default.
 
+Default targets are shared by the whole build, including files loaded
+with `subninja`. For example, if the main file defines an independent
+output `foo` and a subninja file defines `bar` and declares `default bar`,
+running `ninja` builds only `bar`. The main file can add `default foo` to
+make both targets default.
+
 
 [[ref_log]]
 The Ninja log
