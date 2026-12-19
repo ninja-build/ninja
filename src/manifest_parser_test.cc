@@ -185,6 +185,18 @@ TEST_F(ParserTest, VariableScope) {
   EXPECT_EQ("cmd bar b outer", state.edges_[1]->EvaluateCommand());
 }
 
+TEST_F(ParserTest, PlusInIdentifiers) {
+  ASSERT_NO_FATAL_FAILURE(
+      AssertParse("c = cc\n"
+                  "c++ = cxx\n"
+                  "rule c++0x\n"
+                  "  command = ${c++} $c++ $in\n"
+                  "build out: c++0x in\n"));
+
+  ASSERT_EQ(1u, state.edges_.size());
+  EXPECT_EQ("cxx cc++ in", state.edges_[0]->EvaluateCommand());
+}
+
 TEST_F(ParserTest, RuleBindingPrecedence) {
   ASSERT_NO_FATAL_FAILURE(
       AssertParse("rule r\n"
