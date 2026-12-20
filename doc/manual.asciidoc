@@ -187,6 +187,54 @@ Ninja defaults to running commands in parallel anyway, so typically
 you don't need to pass `-j`.)
 
 
+Combining builds
+~~~~~~~~~~~~~~~~
+
+When parts of a build depend on one another, prefer putting their edges in
+one build graph to invoking Ninja recursively from a build rule.  An input
+known only to the child can change without making the parent's rule dirty,
+so the child may never run.  Use `subninja` or `include` to split the graph
+across files (see
+<<ref_scope,evaluation and scoping>>).  A single Ninja process can then
+schedule all the edges together and manage pools and progress for the
+whole build.
+
+For example, on POSIX, with an input file named `component/input.txt`:
+
+`build.ninja`:
+----
+rule copy
+  command = cp $in $out
+
+subninja component/build.ninja
+build result.txt: copy component/generated.txt
+default result.txt
+----
+
+`component/build.ninja`:
+----
+build component/generated.txt: copy component/input.txt
+----
+
+Run `ninja` from the directory containing the top-level `build.ninja`.
+Ninja sees both edges, so changing `component/input.txt` rebuilds both
+outputs.  Including a file does not change the working directory: relative
+paths in `component/build.ninja` are resolved from Ninja's working
+directory (after any `-C`), not from `component/`.
+
+Give concurrent Ninja invocations separate output paths and build state.
+The <<ref_log,build log>> (`.ninja_log`) and dependency log (`.ninja_deps`)
+are stored in `builddir`, or in Ninja's working directory if `builddir` is
+unset.  Selecting a different manifest with `-f` does not separate
+these logs by itself.
+Use different working directories or set a distinct `builddir` in each
+manifest so the processes cannot overwrite each other's build records.
+Do not share output paths in either case.  A
+<<_gnu_jobserver_support,jobserver>> coordinates the number of concurrent
+jobs across processes.  It does not combine their build graphs or coordinate
+writes to shared logs or outputs.
+
+
 GNU Jobserver support
 ~~~~~~~~~~~~~~~~~~~~~
 
