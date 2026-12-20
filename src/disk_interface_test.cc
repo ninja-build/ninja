@@ -18,6 +18,10 @@
 #include <io.h>
 #include <windows.h>
 #include <direct.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "disk_interface.h"
@@ -135,6 +139,55 @@ TEST_F(DiskInterfaceTest, StatSymlink) {
   auto symlinkTimeStamp = disk_.Stat("fileSymlink", &err);
   ASSERT_EQ(fileTimeStamp, symlinkTimeStamp);
 }
+
+#ifndef _WIN32
+TEST_F(DiskInterfaceTest, StatInputWithNewerSymlink) {
+  std::string err;
+  ASSERT_TRUE(Touch("file"));
+  ASSERT_EQ(0, symlink("file", "link"));
+  const struct timespec target_times[2] = {{100, 0}, {100, 0}};
+  const struct timespec link_times[2] = {{200, 0}, {200, 0}};
+  ASSERT_EQ(0, utimensat(AT_FDCWD, "file", target_times, 0));
+  ASSERT_EQ(0, utimensat(AT_FDCWD, "link", link_times, AT_SYMLINK_NOFOLLOW));
+
+  EXPECT_EQ(200000000000LL, disk_.StatInput("link", &err));
+  EXPECT_EQ("", err);
+}
+
+TEST_F(DiskInterfaceTest, StatInputWithNewerTarget) {
+  std::string err;
+  ASSERT_TRUE(Touch("file"));
+  ASSERT_EQ(0, symlink("file", "link"));
+  const struct timespec link_times[2] = {{100, 0}, {100, 0}};
+  ASSERT_EQ(0, utimensat(AT_FDCWD, "link", link_times, AT_SYMLINK_NOFOLLOW));
+
+  const TimeStamp target_mtime = disk_.Stat("file", &err);
+  ASSERT_GT(target_mtime, 100000000000LL);
+  EXPECT_EQ(target_mtime, disk_.StatInput("file", &err));
+  EXPECT_EQ(target_mtime, disk_.StatInput("link", &err));
+  EXPECT_EQ("", err);
+}
+
+TEST_F(DiskInterfaceTest, StatInputWithDanglingSymlink) {
+  std::string err;
+  ASSERT_EQ(0, symlink("missing", "link"));
+
+  EXPECT_EQ(0, disk_.StatInput("missing", &err));
+  EXPECT_EQ(0, disk_.StatInput("link", &err));
+  EXPECT_EQ("", err);
+}
+
+TEST_F(DiskInterfaceTest, StatInputErrors) {
+  std::string err;
+  EXPECT_EQ(-1, disk_.StatInput(std::string(512, 'x'), &err));
+  EXPECT_FALSE(err.empty());
+  err.clear();
+
+  ASSERT_EQ(0, symlink("loop", "loop"));
+  EXPECT_EQ(-1, disk_.StatInput("loop", &err));
+  EXPECT_FALSE(err.empty());
+}
+#endif
 
 TEST_F(DiskInterfaceTest, StatExistingDir) {
   string err;

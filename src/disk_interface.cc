@@ -170,6 +170,30 @@ bool StatAllFilesInDir(const string& dir, map<string, TimeStamp>* stamps,
   FindClose(find_handle);
   return true;
 }
+#else
+#ifdef __USE_LARGEFILE64
+using FileStat = struct stat64;
+#else
+using FileStat = struct stat;
+#endif
+
+TimeStamp StatMtime(const FileStat& st) {
+  // Some users (Flatpak) set mtime to 0, this should be harmless
+  // and avoids conflicting with our return value of 0 meaning
+  // that it doesn't exist.
+  if (st.st_mtime == 0)
+    return 1;
+#if defined(_AIX)
+  return (int64_t)st.st_mtime * 1000000000LL + st.st_mtime_n;
+#elif defined(__APPLE__)
+  return ((int64_t)st.st_mtimespec.tv_sec * 1000000000LL +
+          st.st_mtimespec.tv_nsec);
+#elif defined(st_mtime) // A macro, so we're likely on modern POSIX.
+  return (int64_t)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+#else
+  return (int64_t)st.st_mtime * 1000000000LL + st.st_mtimensec;
+#endif
+}
 #endif  // _WIN32
 
 }  // namespace
@@ -257,11 +281,10 @@ TimeStamp RealDiskInterface::Stat(const string& path, string* err) const {
   DirCache::iterator di = ci->second.find(base);
   return di != ci->second.end() ? di->second : 0;
 #else
+  FileStat st;
 #ifdef __USE_LARGEFILE64
-  struct stat64 st;
   if (stat64(path.c_str(), &st) < 0) {
 #else
-  struct stat st;
   if (stat(path.c_str(), &st) < 0) {
 #endif
     if (errno == ENOENT || errno == ENOTDIR)
@@ -269,23 +292,36 @@ TimeStamp RealDiskInterface::Stat(const string& path, string* err) const {
     *err = "stat(" + path + "): " + strerror(errno);
     return -1;
   }
-  // Some users (Flatpak) set mtime to 0, this should be harmless
-  // and avoids conflicting with our return value of 0 meaning
-  // that it doesn't exist.
-  if (st.st_mtime == 0)
-    return 1;
-#if defined(_AIX)
-  return (int64_t)st.st_mtime * 1000000000LL + st.st_mtime_n;
-#elif defined(__APPLE__)
-  return ((int64_t)st.st_mtimespec.tv_sec * 1000000000LL +
-          st.st_mtimespec.tv_nsec);
-#elif defined(st_mtime) // A macro, so we're likely on modern POSIX.
-  return (int64_t)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
-#else
-  return (int64_t)st.st_mtime * 1000000000LL + st.st_mtimensec;
-#endif
+  return StatMtime(st);
 #endif
 }
+
+#ifndef _WIN32
+TimeStamp RealDiskInterface::StatInput(const std::string& path,
+                                      std::string* err) const {
+  METRIC_RECORD("node stat");
+  FileStat st;
+#ifdef __USE_LARGEFILE64
+  if (lstat64(path.c_str(), &st) < 0) {
+#else
+  if (lstat(path.c_str(), &st) < 0) {
+#endif
+    if (errno == ENOENT || errno == ENOTDIR)
+      return 0;
+    *err = "lstat(" + path + "): " + strerror(errno);
+    return -1;
+  }
+
+  const TimeStamp mtime = StatMtime(st);
+  if (!S_ISLNK(st.st_mode))
+    return mtime;
+
+  const TimeStamp target_mtime = Stat(path, err);
+  if (target_mtime == 0 || target_mtime == -1)
+    return target_mtime;
+  return std::max(mtime, target_mtime);
+}
+#endif
 
 bool RealDiskInterface::WriteFile(const string& path, const string& contents,
                                   bool crlf_on_windows) {

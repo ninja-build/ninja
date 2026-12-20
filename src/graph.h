@@ -49,6 +49,9 @@ struct Node {
   /// Return false on error.
   bool Stat(DiskInterface* disk_interface, std::string* err);
 
+  /// Stat a source input. Return false on error.
+  bool StatInput(DiskInterface* disk_interface, std::string* err);
+
   /// If the file doesn't exist, set the mtime_ from its dependencies
   void UpdatePhonyMtime(TimeStamp mtime);
 
@@ -126,6 +129,8 @@ struct Node {
   void Dump(const char* prefix="") const;
 
 private:
+  bool UpdateStat(TimeStamp mtime);
+
   std::string path_;
 
   /// Set bits starting from lowest for backslashes that were normalized to

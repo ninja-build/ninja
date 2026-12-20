@@ -294,7 +294,15 @@ bool RecomputeOutputsDirtyCache::RecomputeOutputDirty(
 }  // namespace
 
 bool Node::Stat(DiskInterface* disk_interface, string* err) {
-  mtime_ = disk_interface->Stat(path_, err);
+  return UpdateStat(disk_interface->Stat(path_, err));
+}
+
+bool Node::StatInput(DiskInterface* disk_interface, std::string* err) {
+  return UpdateStat(disk_interface->StatInput(path_, err));
+}
+
+bool Node::UpdateStat(TimeStamp mtime) {
+  mtime_ = mtime;
   if (mtime_ == -1) {
     return false;
   }
@@ -403,7 +411,7 @@ bool DependencyScan::RecomputeNodeDirty(Node* node, std::vector<Node*>* stack,
     if (node->status_known())
       return true;
     // This node has no in-edge; it is dirty if it is missing.
-    if (!node->StatIfNecessary(disk_interface_, err))
+    if (!node->StatInput(disk_interface_, err))
       return false;
     if (!node->exists())
       explanations_.Record(node, "%s has no in-edge and is missing",
