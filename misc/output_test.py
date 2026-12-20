@@ -414,6 +414,53 @@ ninja: build stopped: subcommand failed.
         output = run(Output.BUILD_SIMPLE_ECHO, flags='-C$PWD', pipe=True)
         self.assertEqual(output.splitlines()[0][:25], "ninja: Entering directory")
 
+    TARGET_DEPTH_PLAN = '''
+build child: phony source.txt
+build root: phony child
+'''
+
+    def test_tool_targets_depth(self) -> None:
+        shallow = "root: phony\n"
+        two = shallow + "  child: phony\n"
+        complete = two + "    source.txt\n"
+        with BuildDir(self.TARGET_DEPTH_PLAN) as build:
+            for args, expected in [
+                ([], shallow),
+                (['depth'], shallow),
+                (['depth', '1'], shallow),
+                (['depth', '2'], two),
+                (['depth', '2 '], two),
+                (['depth', ' 2\t'], two),
+                (['depth', '+2'], two),
+                (['depth', '0'], complete),
+                (['depth', '-1'], complete),
+            ]:
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        [NINJA_PATH, '-t', 'targets', *args], cwd=build.path,
+                        env=default_env, capture_output=True, text=True,
+                        check=False,
+                    )
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr),
+                        (0, expected, ""),
+                    )
+
+    def test_tool_targets_invalid_depth(self) -> None:
+        with BuildDir(self.TARGET_DEPTH_PLAN) as build:
+            for depth in ('two', '2x', ''):
+                with self.subTest(depth=depth):
+                    result = subprocess.run(
+                        [NINJA_PATH, '-t', 'targets', 'depth', depth],
+                        cwd=build.path, env=default_env, capture_output=True,
+                        text=True, check=False,
+                    )
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr),
+                        (1, "", f"ninja: error: invalid target depth '{depth}': "
+                                "expected an integer\n"),
+                    )
+
     def test_tool_inputs(self) -> None:
         plan = '''
 rule cat
