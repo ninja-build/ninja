@@ -45,7 +45,7 @@ bool ManifestParser::Parse(const string& filename, const string& input,
   lexer_.Start(filename, input);
 
   for (;;) {
-    Lexer::Token token = lexer_.ReadToken();
+    Lexer::Token token = lexer_.ReadToken(/*skip_comment_lines=*/true);
     switch (token) {
     case Lexer::POOL:
       if (!ParsePool(err))

@@ -121,7 +121,7 @@ void Lexer::UnreadToken() {
   ofs_ = last_token_;
 }
 
-Lexer::Token Lexer::ReadToken() {
+Lexer::Token Lexer::ReadToken(bool skip_comment_lines) {
   const char* p = ofs_;
   const char* q;
   const char* start;
@@ -309,7 +309,12 @@ yy24:
 	if (yybm[0+yych] & 128) goto yy23;
 	if (yych <= 0x00) goto yy22;
 	++p;
-	{ continue; }
+	{
+      if (skip_comment_lines)
+        continue;
+      token = NEWLINE;
+      break;
+    }
 yy25:
 	yych = *++p;
 	if (yych == 'i') goto yy33;
@@ -442,7 +447,7 @@ yy54:
 }
 
 bool Lexer::PeekToken(Token token) {
-  Token t = ReadToken();
+  Token t = ReadToken(token == INDENT);
   if (t == token)
     return true;
   UnreadToken();
