@@ -120,7 +120,7 @@ void Lexer::UnreadToken() {
   ofs_ = last_token_;
 }
 
-Lexer::Token Lexer::ReadToken() {
+Lexer::Token Lexer::ReadToken(bool skip_comment_lines) {
   const char* p = ofs_;
   const char* q;
   const char* start;
@@ -137,7 +137,12 @@ Lexer::Token Lexer::ReadToken() {
     simple_varname = [a-zA-Z0-9_-]+;
     varname = [a-zA-Z0-9_.-]+;
 
-    [ ]*"#"[^\000\n]*"\n" { continue; }
+    [ ]*"#"[^\000\n]*"\n" {
+      if (skip_comment_lines)
+        continue;
+      token = NEWLINE;
+      break;
+    }
     [ ]*"\r\n" { token = NEWLINE;  break; }
     [ ]*"\n"   { token = NEWLINE;  break; }
     [ ]+       { token = INDENT;   break; }
@@ -166,7 +171,7 @@ Lexer::Token Lexer::ReadToken() {
 }
 
 bool Lexer::PeekToken(Token token) {
-  Token t = ReadToken();
+  Token t = ReadToken(token == INDENT);
   if (t == token)
     return true;
   UnreadToken();

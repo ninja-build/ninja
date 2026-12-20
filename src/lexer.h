@@ -61,8 +61,8 @@ struct Lexer {
   /// Start parsing some input.
   void Start(StringPiece filename, StringPiece input);
 
-  /// Read a Token from the Token enum.
-  Token ReadToken();
+  /// Read a token, skipping whole comment lines at statement boundaries.
+  Token ReadToken(bool skip_comment_lines = false);
 
   /// Rewind to the last read Token.
   void UnreadToken();

@@ -39,7 +39,7 @@ bool DyndepParser::Parse(const string& filename, const string& input,
   bool haveDyndepVersion = false;
 
   for (;;) {
-    Lexer::Token token = lexer_.ReadToken();
+    Lexer::Token token = lexer_.ReadToken(/*skip_comment_lines=*/true);
     switch (token) {
     case Lexer::BUILD: {
       if (!haveDyndepVersion)

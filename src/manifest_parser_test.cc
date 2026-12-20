@@ -276,6 +276,24 @@ TEST_F(ParserTest, Comment) {
   EXPECT_EQ("not # a comment", state.bindings_.LookupVariable("foo"));
 }
 
+TEST_F(ParserTest, CommentAfterRuleName) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(
+"rule echo # comment\n"
+"  command = echo $out\n"
+"build foo: echo\n"));
+}
+
+TEST_F(ParserTest, CommentDoesNotContinueBinding) {
+  ManifestParser parser(&state, &fs_);
+  string err;
+  EXPECT_FALSE(parser.ParseTest(
+"foo # comment\n"
+"= bar\n", &err));
+  EXPECT_EQ("input:1: expected '=', got newline\n"
+            "foo # comment\n"
+            "    ^ near here", err);
+}
+
 TEST_F(ParserTest, Dollars) {
   ASSERT_NO_FATAL_FAILURE(AssertParse(
 "rule foo\n"
