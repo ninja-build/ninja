@@ -18,6 +18,8 @@
 #include <io.h>
 #include <windows.h>
 #include <direct.h>
+#else
+#include <sys/time.h>
 #endif
 
 #include "disk_interface.h"
@@ -254,6 +256,35 @@ TEST_F(DiskInterfaceTest, MakeDirs) {
   EXPECT_TRUE(f2);
   EXPECT_EQ(0, fclose(f2));
 #endif
+}
+
+TEST_F(DiskInterfaceTest, MakeDirsWithPreEpochParent) {
+  ASSERT_TRUE(disk_.MakeDir("old"));
+#ifdef _WIN32
+  const SYSTEMTIME date = {1990, 1, 0, 1};
+  FILETIME mtime;
+  ASSERT_TRUE(SystemTimeToFileTime(&date, &mtime));
+
+  const HANDLE dir = CreateFileA(
+      "old", FILE_WRITE_ATTRIBUTES,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, dir);
+  const BOOL changed = SetFileTime(dir, nullptr, nullptr, &mtime);
+  EXPECT_TRUE(CloseHandle(dir));
+  ASSERT_TRUE(changed);
+#else
+  struct timeval times[2] = {{-86400, 0}, {-86400, 0}};
+  ASSERT_EQ(0, utimes("old", times));
+#endif
+
+  string err;
+  ASSERT_LT(disk_.Stat("old", &err), -1);
+  ASSERT_EQ("", err);
+
+  EXPECT_TRUE(disk_.MakeDirs("old/new/a_file"));
+  EXPECT_GT(disk_.Stat("old/new", &err), 0);
+  EXPECT_EQ("", err);
 }
 
 TEST_F(DiskInterfaceTest, RemoveFile) {

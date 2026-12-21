@@ -651,6 +651,19 @@ out3<TAB>in3
             self.assertEqual(b.run('-v -d explain'), output1)
             self.assertEqual(b.run('-v -d explain'), output2)
 
+    def test_issue_2027(self):
+        """An output directory whose parent was last modified before 1970"""
+        plan = '''rule touch
+  command = touch $out
+build old/new/out: touch
+'''
+        with BuildDir(plan) as b:
+            old = os.path.join(b.path, 'old')
+            os.mkdir(old)
+            os.utime(old, (-86400, -86400))
+            b.run(pipe=True)
+            self.assertTrue(os.path.exists(os.path.join(old, 'new', 'out')))
+
     def test_issue_2586(self):
         """This shouldn't hang"""
         plan = '''rule echo
