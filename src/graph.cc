@@ -480,6 +480,14 @@ bool DependencyScan::RecomputeNodeDirty(Node* node, std::vector<Node*>* stack,
                                  validation_nodes, err))
     return false;
 
+  // An edge whose dyndep file is still pending is not ready even if all its
+  // inputs are, since the file may add more inputs.  The edge producing the
+  // file may look ready here when the plan recomputes the dependents of
+  // another dyndep file it has loaded, before the plan has finished that
+  // edge and loaded this file.
+  if (edge->dyndep_ && edge->dyndep_->dyndep_pending())
+    edge->outputs_ready_ = false;
+
   // We may also be dirty due to output state: missing outputs, out of
   // date outputs, etc.  Visit all outputs and determine whether they're dirty.
   RecomputeOutputsDirtyCache recomputeOutputsDirty(build_log(), explanations_,
@@ -677,6 +685,10 @@ DependencyScan::RecomputeDirtyRestatInput(Edge* edge,
 }
 
 bool Edge::AllInputsReady() const {
+  // The edge is not ready while its dyndep file, which may add inputs, is
+  // still pending.  See DependencyScan::RecomputeNodeDirty.
+  if (dyndep_ && dyndep_->dyndep_pending())
+    return false;
   for (vector<Node*>::const_iterator i = inputs_.begin();
        i != inputs_.end(); ++i) {
     if ((*i)->in_edge() && !(*i)->in_edge()->outputs_ready())
