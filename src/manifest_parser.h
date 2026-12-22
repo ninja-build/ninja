@@ -20,8 +20,9 @@
 #include <memory>
 #include <vector>
 
+#include "eval_env.h"
+
 struct BindingEnv;
-struct EvalString;
 
 enum DupeEdgeAction {
   kDupeEdgeActionWarn,
@@ -35,6 +36,31 @@ enum PhonyCycleAction {
 
 struct ManifestParserOptions {
   PhonyCycleAction phony_cycle_action_ = kPhonyCycleActionWarn;
+};
+
+/// Reads lists of paths from a Lexer into a vector of EvalStrings. Usage:
+///  1) Call Clear().
+///  2) Call ReadPaths() as many times as necessary.
+///  3) Access the paths read so far using size() and operator[].
+/// The EvalStrings are kept across Clear() calls, so that reading paths
+/// doesn't have to allocate most of the time.
+struct PathsReader {
+  /// Forget all paths read so far.
+  void Clear() { size_ = 0; }
+
+  /// Read paths from \a lexer until an empty one, and return how many were
+  /// read. On failure, set \a err and return -1.
+  int ReadPaths(Lexer* lexer, std::string* err);
+
+  /// The number of paths read since the last Clear().
+  size_t size() const { return size_; }
+
+  const EvalString& operator[](size_t i) const { return paths_[i]; }
+
+ private:
+  size_t size_ = 0;
+  /// Only the first size_ entries are valid.
+  std::vector<EvalString> paths_;
 };
 
 /// Parses .ninja files.
@@ -72,11 +98,11 @@ struct ManifestParser : public Parser {
   ManifestParserOptions options_;
   bool quiet_;
 
-  // ins_/out_/validations_ are reused across invocations to ParseEdge(),
-  // to save on the otherwise constant memory reallocation.
-  // subparser_ is reused solely to get better reuse out ins_/outs_/validation_.
+  // The outputs, inputs and validations of the edge being parsed, in that
+  // order. Reused across invocations of ParseEdge().
+  // subparser_ is also reused to get better reuse out of paths_.
   std::unique_ptr<ManifestParser> subparser_;
-  std::vector<EvalString> ins_, outs_, validations_;
+  PathsReader paths_;
 };
 
 #endif  // NINJA_MANIFEST_PARSER_H_

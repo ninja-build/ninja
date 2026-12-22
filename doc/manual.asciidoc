@@ -1290,11 +1290,32 @@ scope, but it won't affect values of the variables in the parent.
 To include another `.ninja` file in the current scope, much like a C
 `#include` statement, use `include` instead of `subninja`.
 
-Variable declarations indented in a `build` block are scoped to the
-`build` block.  The full lookup order for a variable expanded in a
-`build` block (or the `rule` is uses) is:
+Variable declarations indented in a `build` block are scoped to that
+block. Their right-hand sides are expanded when Ninja parses the
+manifest, using only the enclosing file scope (including scopes
+inherited through `subninja`). They do not see other bindings in the
+same `build` block, bindings from the rule, or special variables such
+as `$in` and `$out`.
 
-1. Special built-in variables (`$in`, `$out`).
+For example:
+
+----
+mode = global
+rule demo
+  command = echo $saved $mode $out
+build result: demo
+  mode = local
+  saved = $mode
+----
+
+The command expands to `echo global local result`. The assignment to
+`saved` uses the file-level `mode`, while the rule's command sees the
+build-level `mode`.
+
+When Ninja expands a rule binding for a build edge, it looks up
+variables in this order:
+
+1. Special built-in variables (`$in`, `$out`, `$in_newline`).
 
 2. Build-level variables from the `build` block.
 
