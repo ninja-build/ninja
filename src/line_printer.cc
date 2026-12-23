@@ -80,12 +80,19 @@ LinePrinter::LinePrinter() : have_blank_line_(true), console_locked_(false) {
     }
   }
 #endif
-  if (!supports_color_) {
-    // NO_COLOR and CLICOLOR_FORCE: NO_COLOR "overrides" CLICOLOR_FORCE
-    // NO_COLOR and FORCE_COLOR: FORCE_COLOR "overrides" NO_COLOR
-    if ((!EnvHasNoColor() && EnvHasCliColorForce()) || EnvHasForceColor()) {
-      supports_color_ = true;
-    }
+  // stderr takes colors if it is a terminal that takes them, as stdout is.
+#ifdef _WIN32
+  DWORD stderr_mode;
+  stderr_supports_color_ =
+      supports_color_ &&
+      GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &stderr_mode);
+#else
+  stderr_supports_color_ = supports_color_ && isatty(2);
+#endif
+  // NO_COLOR and CLICOLOR_FORCE: NO_COLOR "overrides" CLICOLOR_FORCE
+  // NO_COLOR and FORCE_COLOR: FORCE_COLOR "overrides" NO_COLOR
+  if ((!EnvHasNoColor() && EnvHasCliColorForce()) || EnvHasForceColor()) {
+    supports_color_ = stderr_supports_color_ = true;
   }
 }
 
@@ -148,27 +155,33 @@ void LinePrinter::Print(string to_print, LineType type) {
   }
 }
 
-void LinePrinter::PrintOrBuffer(const char* data, size_t size) {
+void LinePrinter::PrintOrBuffer(const char* data, size_t size, FILE* stream) {
   if (console_locked_) {
-    output_buffer_.append(data, size);
+    if (output_buffer_.empty() || output_buffer_.back().first != stream)
+      output_buffer_.emplace_back(stream, string());
+    output_buffer_.back().second.append(data, size);
   } else {
+    // Keep the order of what is printed if both streams are the same file:
+    // stdout can be buffered.
+    if (stream != stdout)
+      fflush(stdout);
     // Avoid printf and C strings, since the actual output might contain null
     // bytes like UTF-16 does (yuck).
-    fwrite(data, 1, size, stdout);
+    fwrite(data, 1, size, stream);
   }
 }
 
-void LinePrinter::PrintOnNewLine(const string& to_print) {
+void LinePrinter::PrintOnNewLine(const string& to_print, FILE* stream) {
   if (console_locked_ && !line_buffer_.empty()) {
-    output_buffer_.append(line_buffer_);
-    output_buffer_.append(1, '\n');
+    PrintOrBuffer(line_buffer_.data(), line_buffer_.size());
+    PrintOrBuffer("\n", 1);
     line_buffer_.clear();
   }
   if (!have_blank_line_) {
     PrintOrBuffer("\n", 1);
   }
   if (!to_print.empty()) {
-    PrintOrBuffer(&to_print[0], to_print.size());
+    PrintOrBuffer(&to_print[0], to_print.size(), stream);
   }
   have_blank_line_ = to_print.empty() || *to_print.rbegin() == '\n';
 }
@@ -187,11 +200,16 @@ void LinePrinter::SetConsoleLocked(bool locked) {
   console_locked_ = locked;
 
   if (!locked) {
-    PrintOnNewLine(output_buffer_);
+    vector<pair<FILE*, string>> buffered;
+    buffered.swap(output_buffer_);
+    PrintOnNewLine("");
+    for (const auto& chunk : buffered)
+      PrintOrBuffer(chunk.second.data(), chunk.second.size(), chunk.first);
+    if (!buffered.empty())
+      have_blank_line_ = buffered.back().second.back() == '\n';
     if (!line_buffer_.empty()) {
       Print(line_buffer_, line_type_);
     }
-    output_buffer_.clear();
     line_buffer_.clear();
   }
 }

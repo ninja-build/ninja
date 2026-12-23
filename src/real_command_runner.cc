@@ -88,7 +88,8 @@ size_t RealCommandRunner::CanRunMore() const {
 
 bool RealCommandRunner::StartCommand(Edge* edge) {
   std::string command = edge->EvaluateCommand();
-  Subprocess* subproc = subprocs_.Add(command, edge->use_console());
+  Subprocess* subproc =
+      subprocs_.Add(command, edge->use_console(), config_.use_stderr);
   if (!subproc)
     return false;
   subproc_to_edge_.insert(std::make_pair(subproc, edge));
@@ -134,13 +135,15 @@ BuildResult RealCommandRunner::WaitForCommandOrJobserverToken(
       Subprocess* subproc = subprocs_.NextFinished();
       ExitStatus status = subproc->Finish();
       std::string output = subproc->GetOutput();
+      std::string error_output = subproc->GetErrorOutput();
       std::map<const Subprocess*, Edge*>::iterator e =
           subproc_to_edge_.find(subproc);
       Edge* edge = e->second;
       subproc_to_edge_.erase(e);
       delete subproc;
 
-      build_result = BuildResult::CommandCompleted(edge, status, std::move(output));
+      build_result = BuildResult::CommandCompleted(
+          edge, status, std::move(output), std::move(error_output));
       break;
     }
     case SubprocessSet::WorkResult::JobserverTokenAvailable:

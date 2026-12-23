@@ -36,7 +36,8 @@ struct StatusPrinter : Status {
   void BuildEdgeStarted(const Edge* edge, int64_t start_time_millis) override;
   void BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
                                  int64_t end_time_millis, ExitStatus exit_code,
-                                 const std::string& output) override;
+                                 const std::string& output,
+                                 const std::string& error_output) override;
   void BuildStarted() override;
   void BuildFinished() override;
 
@@ -65,6 +66,8 @@ struct StatusPrinter : Status {
 
  private:
   void PrintStatus(const Edge* edge, int64_t time_millis);
+  /// Print what a command wrote, on stdout or stderr.
+  void PrintCommandOutput(const std::string& output, FILE* stream);
 
   const BuildConfig& config_;
 

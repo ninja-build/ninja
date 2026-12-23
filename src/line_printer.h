@@ -16,7 +16,10 @@
 #define NINJA_LINE_PRINTER_H_
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 /// Prints lines of text, possibly overprinting previously printed lines
 /// if the terminal supports it.
@@ -27,6 +30,8 @@ struct LinePrinter {
   void set_smart_terminal(bool smart) { smart_terminal_ = smart; }
 
   bool supports_color() const { return supports_color_; }
+  /// Whether color sequences can be printed on stderr.
+  bool stderr_supports_color() const { return stderr_supports_color_; }
 
   enum LineType {
     FULL,
@@ -37,7 +42,8 @@ struct LinePrinter {
   void Print(std::string to_print, LineType type);
 
   /// Prints a string on a new line, not overprinting previous output.
-  void PrintOnNewLine(const std::string& to_print);
+  /// \a stream is stdout or stderr.
+  void PrintOnNewLine(const std::string& to_print, FILE* stream = stdout);
 
   /// Lock or unlock the console.  Any output sent to the LinePrinter while the
   /// console is locked will not be printed until it is unlocked.
@@ -49,6 +55,7 @@ struct LinePrinter {
 
   /// Whether we can use ISO 6429 (ANSI) color sequences.
   bool supports_color_;
+  bool stderr_supports_color_;
 
   /// Whether the caret is at the beginning of a blank line.
   bool have_blank_line_;
@@ -62,15 +69,16 @@ struct LinePrinter {
   /// Buffered line type while console is locked.
   LineType line_type_;
 
-  /// Buffered console output while console is locked.
-  std::string output_buffer_;
+  /// Buffered console output while console is locked, in the order it was
+  /// printed: each entry is the stream and what goes to it.
+  std::vector<std::pair<FILE*, std::string>> output_buffer_;
 
 #ifdef _WIN32
   void* console_;
 #endif
 
   /// Print the given data to the console, or buffer it if it is locked.
-  void PrintOrBuffer(const char *data, size_t size);
+  void PrintOrBuffer(const char* data, size_t size, FILE* stream = stdout);
 };
 
 #endif  // NINJA_LINE_PRINTER_H_

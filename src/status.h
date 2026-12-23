@@ -29,9 +29,12 @@ struct Status {
   virtual void EdgeRemovedFromPlan(const Edge* edge) = 0;
   virtual void BuildEdgeStarted(const Edge* edge,
                                 int64_t start_time_millis) = 0;
+  /// \a error_output is what the command wrote to stderr, if it is not
+  /// part of \a output.
   virtual void BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
                                  int64_t end_time_millis, ExitStatus exit_code,
-                                 const std::string& output) = 0;
+                                 const std::string& output,
+                                 const std::string& error_output) = 0;
   virtual void BuildStarted() = 0;
   virtual void BuildFinished() = 0;
 

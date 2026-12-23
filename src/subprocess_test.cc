@@ -228,6 +228,34 @@ TEST_F(SubprocessTest, SetWithSingle) {
   ASSERT_EQ(1u, subprocs_.finished_.size());
 }
 
+TEST_F(SubprocessTest, UseStderr) {
+#ifdef _WIN32
+  const char* kCommand = "cmd /c \"echo out&& echo err 1>&2\"";
+#else
+  const char* kCommand = "echo out; echo err >&2";
+#endif
+  Subprocess* merged = subprocs_.Add(kCommand);
+  Subprocess* split = subprocs_.Add(kCommand, /*use_console=*/false,
+                                    /*use_stderr=*/true);
+  ASSERT_NE((Subprocess *) 0, merged);
+  ASSERT_NE((Subprocess *) 0, split);
+
+  while (!merged->Done() || !split->Done()) {
+    subprocs_.DoWork();
+  }
+  ASSERT_EQ(ExitSuccess, merged->Finish());
+  ASSERT_EQ(ExitSuccess, split->Finish());
+
+  EXPECT_NE(string::npos, merged->GetOutput().find("out"));
+  EXPECT_NE(string::npos, merged->GetOutput().find("err"));
+  EXPECT_EQ("", merged->GetErrorOutput());
+
+  EXPECT_NE(string::npos, split->GetOutput().find("out"));
+  EXPECT_EQ(string::npos, split->GetOutput().find("err"));
+  EXPECT_NE(string::npos, split->GetErrorOutput().find("err"));
+  EXPECT_EQ(string::npos, split->GetErrorOutput().find("out"));
+}
+
 TEST_F(SubprocessTest, SetWithMulti) {
   Subprocess* processes[3];
   const char* kCommands[3] = {

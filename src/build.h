@@ -210,6 +210,8 @@ struct BuildConfig {
     VERBOSE
   };
   Verbosity verbosity = NORMAL;
+  /// Print the stderr of commands on stderr, not on stdout with their stdout.
+  bool use_stderr = false;
   bool dry_run = false;
   /// Number of concurrent jobs, auto-detected or specified explicitly.
   int parallelism = 1;
