@@ -186,6 +186,12 @@ match those of Make; e.g `ninja -C build -j 20` changes into the
 Ninja defaults to running commands in parallel anyway, so typically
 you don't need to pass `-j`.)
 
+Ninja prints the output of a command on its stdout, whether the command
+wrote it to stdout or to stderr. With `--stderr`, what a command wrote
+to stderr is printed on Ninja's stderr instead, after what it wrote to
+stdout. This lets a caller tell them apart, such as by redirecting one
+of them. _(Available since Ninja 1.14.)_
+
 
 GNU Jobserver support
 ~~~~~~~~~~~~~~~~~~~~~
@@ -832,7 +838,7 @@ Ninja supports this processing in three forms.
    in the form produced by the Visual Studio compiler's
    http://msdn.microsoft.com/en-us/library/hdkef6tk(v=vs.90).aspx[`/showIncludes`
    flag].  Briefly, this means the tool outputs specially-formatted lines
-   to its stdout.  Ninja then filters these lines from the displayed
+   to its stdout or stderr.  Ninja then filters these lines from the displayed
    output.  No `depfile` attribute is necessary, but the localized string
    in front of the header file path should be globally defined. For instance,
    `msvc_deps_prefix = Note: including file:`

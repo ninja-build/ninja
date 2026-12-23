@@ -208,7 +208,8 @@ void StatusPrinter::RecalculateProgressPrediction() {
 
 void StatusPrinter::BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
                                       int64_t end_time_millis, ExitStatus exit_code,
-                                      const string& output) {
+                                      const string& output,
+                                      const string& error_output) {
   time_millis_ = end_time_millis;
   ++finished_edges_;
 
@@ -250,11 +251,16 @@ void StatusPrinter::BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
     printer_.PrintOnNewLine(edge->EvaluateCommand() + "\n");
   }
 
+  PrintCommandOutput(output, stdout);
+  PrintCommandOutput(error_output, stderr);
+}
+
+void StatusPrinter::PrintCommandOutput(const string& output, FILE* stream) {
   if (!output.empty()) {
 #ifdef _WIN32
     // Fix extra CR being added on Windows, writing out CR CR LF (#773)
-    fflush(stdout);  // Begin Windows extra CR fix
-    _setmode(_fileno(stdout), _O_BINARY);
+    fflush(stream);  // Begin Windows extra CR fix
+    _setmode(_fileno(stream), _O_BINARY);
 #endif
 
     // ninja sets stdout and stderr of subprocesses to a pipe, to be able to
@@ -268,16 +274,18 @@ void StatusPrinter::BuildEdgeFinished(Edge* edge, int64_t start_time_millis,
     // (Launching subprocesses in pseudo ttys doesn't work because there are
     // only a few hundred available on some systems, and ninja can launch
     // thousands of parallel compile commands.)
-    if (printer_.supports_color() || output.find('\x1b') == std::string::npos) {
-      printer_.PrintOnNewLine(output);
+    bool supports_color = stream == stdout ? printer_.supports_color()
+                                           : printer_.stderr_supports_color();
+    if (supports_color || output.find('\x1b') == std::string::npos) {
+      printer_.PrintOnNewLine(output, stream);
     } else {
       std::string final_output = StripAnsiEscapeCodes(output);
-      printer_.PrintOnNewLine(final_output);
+      printer_.PrintOnNewLine(final_output, stream);
     }
 
 #ifdef _WIN32
-    fflush(stdout);
-    _setmode(_fileno(stdout), _O_TEXT);  // End Windows extra CR fix
+    fflush(stream);
+    _setmode(_fileno(stream), _O_TEXT);  // End Windows extra CR fix
 #endif
   }
 }

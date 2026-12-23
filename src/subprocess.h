@@ -48,34 +48,55 @@ struct Subprocess {
 
   bool Done() const;
 
+  /// The output of the subprocess: its stdout, and its stderr too unless
+  /// the subprocess was started with use_stderr.
   const std::string& GetOutput() const;
 
+  /// What the subprocess wrote to stderr, if it was started with
+  /// use_stderr. Empty otherwise.
+  const std::string& GetErrorOutput() const;
+
  private:
-  Subprocess(bool use_console);
+  Subprocess(bool use_console, bool use_stderr);
   bool Start(struct SubprocessSet* set, const std::string& command);
-  void OnPipeReady();
 
   std::string buf_;
+  std::string err_buf_;
 
 #ifdef _WIN32
-  /// Set up pipe_ as the parent-side pipe of the subprocess; return the
+  /// The parent side of a pipe that the subprocess writes to.
+  struct Pipe {
+    HANDLE handle = NULL;
+    OVERLAPPED overlapped = {};
+    char overlapped_buf[4 << 10];
+    bool is_reading = false;
+  };
+
+  /// Set up \a pipe as the parent-side pipe of the subprocess; return the
   /// other end of the pipe, usable in the child process.
-  HANDLE SetupPipe(HANDLE ioport);
+  HANDLE SetupPipe(Pipe* pipe, HANDLE ioport);
+  void OnPipeReady(Pipe* pipe, std::string* buf);
 
   HANDLE child_;
-  HANDLE pipe_;
-  OVERLAPPED overlapped_;
-  char overlapped_buf_[4 << 10];
-  bool is_reading_;
+  Pipe pipe_;
+  /// Only used with use_stderr_.
+  Pipe err_pipe_;
 #else
+  /// Read from \a fd into \a buf, or close it and set it to -1 at its end.
+  void OnPipeReady(int* fd, std::string* output);
+
   /// The file descriptor that will be used in ppoll/pselect() for this process,
   /// if any. Otherwise -1.
   /// In non-console mode, this is the read-side of a pipe that was created
   /// specifically for this subprocess. The write-side of the pipe is given to
-  /// the subprocess as combined stdout and stderr.
+  /// the subprocess as combined stdout and stderr, or as stdout only with
+  /// use_stderr_.
   /// In console mode no pipe is created: fd_ is -1, and process termination is
   /// detected using the SIGCHLD signal and waitpid(WNOHANG).
   int fd_;
+  /// With use_stderr_, the read-side of the pipe that is the stderr of the
+  /// subprocess. Otherwise -1.
+  int err_fd_;
   /// PID of the subprocess. Set to -1 when the subprocess is reaped.
   pid_t pid_;
   /// In POSIX platforms it is necessary to use waitpid(WNOHANG) to know whether
@@ -91,6 +112,9 @@ struct Subprocess {
   bool TryFinish(int waitpid_options);
 #endif
   bool use_console_;
+  /// Whether stderr is captured apart from stdout. Console subprocesses
+  /// capture neither.
+  bool use_stderr_;
 
   friend struct SubprocessSet;
 };
@@ -115,7 +139,8 @@ struct SubprocessSet {
     Interrupted
   };
 
-  Subprocess* Add(const std::string& command, bool use_console = false);
+  Subprocess* Add(const std::string& command, bool use_console = false,
+                  bool use_stderr = false);
   WorkResult DoWork();
 
   Subprocess* NextFinished();

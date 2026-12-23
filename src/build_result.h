@@ -30,10 +30,15 @@ struct BuildResult {
     Edge* edge = nullptr;
     ExitStatus status = ExitFailure;
     std::string output;
+    /// What the command wrote to stderr, with BuildConfig::use_stderr.
+    /// Otherwise it is part of output.
+    std::string error_output;
 
     explicit CommandCompleted(Edge* edge, ExitStatus& status,
-                              std::string output)
-        : edge(edge), status(status), output(std::move(output)) {}
+                              std::string output,
+                              std::string error_output = std::string())
+        : edge(edge), status(status), output(std::move(output)),
+          error_output(std::move(error_output)) {}
 
     explicit CommandCompleted(Edge* edge, ExitStatus& status)
         : edge(edge), status(status) {}

@@ -70,6 +70,7 @@ _arguments \
   '-n[Dry run (do not run commands but act like they succeeded)]' \
   '(-v --verbose --quiet)'{-v,--verbose}'[Show all command lines while building]' \
   "(-v --verbose --quiet)--quiet[Don't show progress status, just command output]" \
+  '--stderr[Print the stderr of commands on stderr, not on stdout]' \
   '-d+[Enable debugging (use -d list to list modes)]:modes:_ninja-modes' \
   '-t+[Run a subtool (use -t list to list subtools)]:tools:_ninja-tools' \
   '*::targets:_ninja-targets'

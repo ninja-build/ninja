@@ -38,16 +38,35 @@ extern char** environ;
 using namespace std;
 
 namespace {
-  ExitStatus ParseExitStatus(int status);
-}
+ExitStatus ParseExitStatus(int status);
 
-Subprocess::Subprocess(bool use_console) : fd_(-1), pid_(-1),
-                                           use_console_(use_console) {
+/// Open a pipe whose read side stays in ninja.
+void OpenPipe(int* read_fd, int* write_fd) {
+  int fds[2];
+  if (pipe(fds) < 0)
+    Fatal("pipe: %s", strerror(errno));
+  *read_fd = fds[0];
+  *write_fd = fds[1];
+#if !defined(USE_PPOLL)
+  // If available, we use ppoll in DoWork(); otherwise we use pselect
+  // and so must avoid overly-large FDs.
+  if (*read_fd >= static_cast<int>(FD_SETSIZE))
+    Fatal("pipe: %s", strerror(EMFILE));
+#endif  // !USE_PPOLL
+  SetCloseOnExec(*read_fd);
+}
+}  // anonymous namespace
+
+Subprocess::Subprocess(bool use_console, bool use_stderr)
+    : fd_(-1), err_fd_(-1), pid_(-1), use_console_(use_console),
+      use_stderr_(use_stderr && !use_console) {
 }
 
 Subprocess::~Subprocess() {
   if (fd_ >= 0)
     close(fd_);
+  if (err_fd_ >= 0)
+    close(err_fd_);
   // Reap child if forgotten.
   if (pid_ != -1)
     Finish();
@@ -55,21 +74,13 @@ Subprocess::~Subprocess() {
 
 bool Subprocess::Start(SubprocessSet* set, const string& command) {
   int subproc_stdout_fd = -1;
-  if (use_console_) {
-    fd_ = -1;
-  } else {
-    int output_pipe[2];
-    if (pipe(output_pipe) < 0)
-      Fatal("pipe: %s", strerror(errno));
-    fd_ = output_pipe[0];
-    subproc_stdout_fd = output_pipe[1];
-#if !defined(USE_PPOLL)
-    // If available, we use ppoll in DoWork(); otherwise we use pselect
-    // and so must avoid overly-large FDs.
-    if (fd_ >= static_cast<int>(FD_SETSIZE))
-      Fatal("pipe: %s", strerror(EMFILE));
-#endif  // !USE_PPOLL
-    SetCloseOnExec(fd_);
+  int subproc_stderr_fd = -1;
+  if (!use_console_) {
+    OpenPipe(&fd_, &subproc_stdout_fd);
+    if (use_stderr_)
+      OpenPipe(&err_fd_, &subproc_stderr_fd);
+    else
+      subproc_stderr_fd = subproc_stdout_fd;
   }
 
   posix_spawn_file_actions_t action;
@@ -77,8 +88,10 @@ bool Subprocess::Start(SubprocessSet* set, const string& command) {
   if (err != 0)
     Fatal("posix_spawn_file_actions_init: %s", strerror(err));
 
-  if (!use_console_) {
-    err = posix_spawn_file_actions_addclose(&action, fd_);
+  for (int fd : { fd_, err_fd_ }) {
+    if (fd < 0)
+      continue;
+    err = posix_spawn_file_actions_addclose(&action, fd);
     if (err != 0)
       Fatal("posix_spawn_file_actions_addclose: %s", strerror(err));
   }
@@ -113,12 +126,17 @@ bool Subprocess::Start(SubprocessSet* set, const string& command) {
     err = posix_spawn_file_actions_adddup2(&action, subproc_stdout_fd, 1);
     if (err != 0)
       Fatal("posix_spawn_file_actions_adddup2: %s", strerror(err));
-    err = posix_spawn_file_actions_adddup2(&action, subproc_stdout_fd, 2);
+    err = posix_spawn_file_actions_adddup2(&action, subproc_stderr_fd, 2);
     if (err != 0)
       Fatal("posix_spawn_file_actions_adddup2: %s", strerror(err));
     err = posix_spawn_file_actions_addclose(&action, subproc_stdout_fd);
     if (err != 0)
       Fatal("posix_spawn_file_actions_addclose: %s", strerror(err));
+    if (use_stderr_) {
+      err = posix_spawn_file_actions_addclose(&action, subproc_stderr_fd);
+      if (err != 0)
+        Fatal("posix_spawn_file_actions_addclose: %s", strerror(err));
+    }
   }
 
 #ifdef POSIX_SPAWN_USEVFORK
@@ -144,19 +162,21 @@ bool Subprocess::Start(SubprocessSet* set, const string& command) {
 
   if (!use_console_)
     close(subproc_stdout_fd);
+  if (use_stderr_)
+    close(subproc_stderr_fd);
   return true;
 }
 
-void Subprocess::OnPipeReady() {
+void Subprocess::OnPipeReady(int* fd, string* output) {
   char buf[4 << 10];
-  ssize_t len = read(fd_, buf, sizeof(buf));
+  ssize_t len = read(*fd, buf, sizeof(buf));
   if (len > 0) {
-    buf_.append(buf, len);
+    output->append(buf, len);
   } else {
     if (len < 0)
       Fatal("read: %s", strerror(errno));
-    close(fd_);
-    fd_ = -1;
+    close(*fd);
+    *fd = -1;
   }
 }
 
@@ -216,11 +236,16 @@ bool Subprocess::Done() const {
   // when they exit.
   // For other processes, we consider them done when we have consumed all their
   // output and closed their associated pipe.
-  return (use_console_ && pid_ == -1) || (!use_console_ && fd_ == -1);
+  return (use_console_ && pid_ == -1) ||
+         (!use_console_ && fd_ == -1 && err_fd_ == -1);
 }
 
 const string& Subprocess::GetOutput() const {
   return buf_;
+}
+
+const string& Subprocess::GetErrorOutput() const {
+  return err_buf_;
 }
 
 volatile sig_atomic_t SubprocessSet::interrupted_;
@@ -318,8 +343,9 @@ SubprocessSet::~SubprocessSet() {
     Fatal("sigprocmask: %s", strerror(errno));
 }
 
-Subprocess *SubprocessSet::Add(const string& command, bool use_console) {
-  Subprocess *subprocess = new Subprocess(use_console);
+Subprocess *SubprocessSet::Add(const string& command, bool use_console,
+                               bool use_stderr) {
+  Subprocess *subprocess = new Subprocess(use_console, use_stderr);
   if (!subprocess->Start(this, command)) {
     delete subprocess;
     return 0;
@@ -336,12 +362,13 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 
   for (vector<Subprocess*>::iterator i = running_.begin();
        i != running_.end(); ++i) {
-    int fd = (*i)->fd_;
-    if (fd < 0)
-      continue;
-    pollfd pfd = { fd, POLLIN | POLLPRI, 0 };
-    fds.push_back(pfd);
-    ++nfds;
+    for (int fd : { (*i)->fd_, (*i)->err_fd_ }) {
+      if (fd < 0)
+        continue;
+      pollfd pfd = { fd, POLLIN | POLLPRI, 0 };
+      fds.push_back(pfd);
+      ++nfds;
+    }
   }
 
   nfds_t jobserver_idx = nfds;
@@ -386,20 +413,23 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
   nfds_t cur_nfd = 0;
   for (vector<Subprocess*>::iterator i = running_.begin();
        i != running_.end(); ) {
-    int fd = (*i)->fd_;
-    if (fd < 0) {
-      ++i;
-      continue;
-    }
-    assert(fd == fds[cur_nfd].fd);
-    if (fds[cur_nfd++].revents) {
-      (*i)->OnPipeReady();
-      if ((*i)->Done()) {
-        finished_.push(*i);
-        i = running_.erase(i);
-        work_result = WorkResult::SubprocFinished;
+    Subprocess* subproc = *i;
+    bool ready = false;
+    for (bool is_err : { false, true }) {
+      int* fd = is_err ? &subproc->err_fd_ : &subproc->fd_;
+      if (*fd < 0)
         continue;
+      assert(*fd == fds[cur_nfd].fd);
+      if (fds[cur_nfd++].revents) {
+        subproc->OnPipeReady(fd, is_err ? &subproc->err_buf_ : &subproc->buf_);
+        ready = true;
       }
+    }
+    if (ready && subproc->Done()) {
+      finished_.push(subproc);
+      i = running_.erase(i);
+      work_result = WorkResult::SubprocFinished;
+      continue;
     }
     ++i;
   }
@@ -423,11 +453,12 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 
   for (vector<Subprocess*>::iterator i = running_.begin();
        i != running_.end(); ++i) {
-    int fd = (*i)->fd_;
-    if (fd >= 0) {
-      FD_SET(fd, &set);
-      if (nfds < fd+1)
-        nfds = fd+1;
+    for (int fd : { (*i)->fd_, (*i)->err_fd_ }) {
+      if (fd >= 0) {
+        FD_SET(fd, &set);
+        if (nfds < fd+1)
+          nfds = fd+1;
+      }
     }
   }
 
@@ -458,15 +489,20 @@ SubprocessSet::WorkResult SubprocessSet::DoWork() {
 
   for (vector<Subprocess*>::iterator i = running_.begin();
        i != running_.end(); ) {
-    int fd = (*i)->fd_;
-    if (fd >= 0 && FD_ISSET(fd, &set)) {
-      (*i)->OnPipeReady();
-      if ((*i)->Done()) {
-        finished_.push(*i);
-        i = running_.erase(i);
-        work_result = WorkResult::SubprocFinished;
-        continue;
+    Subprocess* subproc = *i;
+    bool ready = false;
+    for (bool is_err : { false, true }) {
+      int* fd = is_err ? &subproc->err_fd_ : &subproc->fd_;
+      if (*fd >= 0 && FD_ISSET(*fd, &set)) {
+        subproc->OnPipeReady(fd, is_err ? &subproc->err_buf_ : &subproc->buf_);
+        ready = true;
       }
+    }
+    if (ready && subproc->Done()) {
+      finished_.push(subproc);
+      i = running_.erase(i);
+      work_result = WorkResult::SubprocFinished;
+      continue;
     }
     ++i;
   }

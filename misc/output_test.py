@@ -410,6 +410,119 @@ ninja: build stopped: subcommand failed.
             Output.BUILD_SIMPLE_ECHO, "--status '$nope '",
             "ninja: fatal: unknown variable 'nope' in --status format\n")
 
+    def _run_with_stderr(self, plan: str, flags: str, **kwargs) -> T.Tuple[str, str]:
+        """Run Ninja, which may fail, and return its cooked stdout and its stderr."""
+        with BuildDir(plan) as b:
+            try:
+                out = b.run(flags + ' 2>err.txt', print_err_output=False, **kwargs)
+            except subprocess.CalledProcessError as e:
+                out = e.cooked_output
+            with open(os.path.join(b.path, 'err.txt')) as f:
+                return out, f.read()
+
+    def test_use_stderr(self) -> None:
+        plan = r'''
+rule r
+  command = echo out $out; echo err $out >&2; $extra
+  description = r $out
+build a: r
+build b: r || a
+  extra = printf '\033[31mred\033[0m\n' >&2; false
+'''
+        command = r"echo out b; echo err b >&2; printf '\033[31mred\033[0m\n' >&2; false"
+
+        # By default, stderr of commands is printed on stdout.
+        merged = (
+            '[1/2] r a\n'
+            'out a\n'
+            'err a\n'
+            '[2/2] r b\n'
+            'FAILED: [code=1] b \n' +
+            command + '\n'
+            'out b\n'
+            'err b\n'
+            'red\n'
+            'ninja: build stopped: subcommand failed.\n')
+        self.assertEqual(self._run_with_stderr(plan, 'b', pipe=True), (merged, ''))
+
+        # With --stderr, it is printed on stderr, without colors as it is
+        # not a terminal.
+        self.assertEqual(self._run_with_stderr(plan, '--stderr b', pipe=True), (
+            '[1/2] r a\n'
+            'out a\n'
+            '[2/2] r b\n'
+            'FAILED: [code=1] b \n' +
+            command + '\n'
+            'out b\n'
+            'ninja: build stopped: subcommand failed.\n',
+            'err a\nerr b\nred\n'))
+
+        # Same on a smart terminal, where stdout takes colors.
+        self.assertEqual(self._run_with_stderr(plan, '--stderr b'), (
+            '[1/2] r a\x1b[K\n'
+            'out a\n'
+            '[2/2] r b\x1b[K\n'
+            '\x1b[31mFAILED: [code=1] \x1b[0mb \n' +
+            command + '\n'
+            'out b\n'
+            'ninja: build stopped: subcommand failed.\n',
+            'err a\nerr b\nred\n'))
+
+        # Ninja prints the same as by default when its stderr is its stdout.
+        with BuildDir(plan) as b:
+            with self.assertRaises(subprocess.CalledProcessError) as cm:
+                b.run('--stderr b 2>&1', pipe=True, print_err_output=False)
+            self.assertEqual(cm.exception.cooked_output, merged)
+
+    def test_use_stderr_console(self) -> None:
+        # The output of commands that finish while a console job runs is
+        # printed after it, in the same order with and without --stderr.
+        plan = '''
+rule r
+  command = echo out $out; echo err $out >&2; $extra
+  description = r $out
+build a: r
+build b: r || a
+build c: r
+  pool = console
+  extra = sleep 0.3
+build all: phony b c
+'''
+        expected = '''[0/3] r c
+out c
+err c
+[1/3] r a
+out a
+err a
+[2/3] r b
+out b
+err b
+'''
+        for flags in ('', '--stderr '):
+            self.assertEqual(run(plan, flags + '-j2 all 2>&1', pipe=True), expected)
+
+    def test_msvc_deps_on_stderr(self) -> None:
+        # Dependencies are read from, and filtered out of, both streams.
+        plan = '''
+rule r
+  command = echo 'dep $stream.h'$redirect; echo 'text $stream'$redirect; touch $out
+  description = touch $out
+  deps = msvc
+  msvc_deps_prefix = dep
+build a: r
+  stream = out
+build b: r
+  stream = err
+  redirect = $ >&2
+'''
+        with BuildDir(plan) as b:
+            self.assertEqual(b.run('--stderr -j1 a b 2>err.txt', pipe=True),
+                             '[1/2] touch a\ntext out\n[2/2] touch b\n')
+            with open(os.path.join(b.path, 'err.txt')) as f:
+                self.assertEqual(f.read(), 'text err\n')
+            self.assertEqual(b.run('-t deps b', pipe=True).splitlines()[1:2],
+                             ['    err.h'])
+
     def test_entering_directory_on_stdout(self) -> None:
         output = run(Output.BUILD_SIMPLE_ECHO, flags='-C$PWD', pipe=True)
         self.assertEqual(output.splitlines()[0][:25], "ninja: Entering directory")

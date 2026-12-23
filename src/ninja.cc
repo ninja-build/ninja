@@ -278,6 +278,7 @@ void Usage(const BuildConfig& config) {
 "  --version      print ninja version (\"%s\")\n"
 "  -v, --verbose  show all command lines while building\n"
 "  --quiet        don't show progress status, just command output\n"
+"  --stderr       print the stderr of commands on stderr, not on stdout\n"
 "  --status FMT   progress status format using Ninja-style $vars\n"
 "                 (e.g. --status '[$finished/$total] ')\n"
 "\n"
@@ -1850,12 +1851,14 @@ int ReadFlags(int* argc, char*** argv,
     OPT_QUIET = 2,
     OPT_STATUS = 3,
     OPT_JOBSERVER_POOL = 4,
+    OPT_USE_STDERR = 5,
   };
   const option kLongOptions[] = {
     { "help", no_argument, NULL, 'h' },
     { "version", no_argument, NULL, OPT_VERSION },
     { "verbose", no_argument, NULL, 'v' },
     { "quiet", no_argument, NULL, OPT_QUIET },
+    { "stderr", no_argument, NULL, OPT_USE_STDERR },
     { "status", required_argument, NULL, OPT_STATUS },
     { "jobserver-pool", no_argument, NULL, OPT_JOBSERVER_POOL },
     { NULL, 0, NULL, 0 }
@@ -1921,6 +1924,9 @@ int ReadFlags(int* argc, char*** argv,
         break;
       case OPT_QUIET:
         config->verbosity = BuildConfig::NO_STATUS_UPDATE;
+        break;
+      case OPT_USE_STDERR:
+        config->use_stderr = true;
         break;
       case OPT_STATUS:
         config->progress_status_format = optarg;
