@@ -251,15 +251,19 @@ Subprocess *SubprocessSet::Add(const string& command, bool use_console) {
   return subprocess;
 }
 
-SubprocessSet::WorkResult SubprocessSet::DoWork() {
+SubprocessSet::WorkResult SubprocessSet::DoWork(int timeout_millis) {
   DWORD bytes_read;
   Subprocess* subproc;
   OVERLAPPED* overlapped;
   WorkResult work_result = WorkResult::NoWork;
 
-  if (!GetQueuedCompletionStatus(ioport_, &bytes_read, (PULONG_PTR)&subproc,
-                                 &overlapped, INFINITE)) {
-    if (GetLastError() != ERROR_BROKEN_PIPE)
+  if (!GetQueuedCompletionStatus(
+          ioport_, &bytes_read, (PULONG_PTR)&subproc, &overlapped,
+          timeout_millis < 0 ? INFINITE : static_cast<DWORD>(timeout_millis))) {
+    DWORD err = GetLastError();
+    if (err == WAIT_TIMEOUT)
+      return WorkResult::NoWork;
+    if (err != ERROR_BROKEN_PIPE)
       Win32Fatal("GetQueuedCompletionStatus");
   }
 

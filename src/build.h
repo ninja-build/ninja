@@ -195,7 +195,7 @@ struct CommandRunner {
 
   /// Creates the RealCommandRunner. \arg jobserver can be nullptr if there
   /// is no jobserver pool to use.
-  static CommandRunner* factory(const BuildConfig& config,
+  static CommandRunner* factory(const BuildConfig& config, Status* status,
                                 Jobserver::Client* jobserver);
 };
 
@@ -210,6 +210,7 @@ struct BuildConfig {
     VERBOSE
   };
   Verbosity verbosity = NORMAL;
+  bool multiline_console = false;
   bool dry_run = false;
   /// Number of concurrent jobs, auto-detected or specified explicitly.
   int parallelism = 1;

@@ -79,6 +79,10 @@ LinePrinter::LinePrinter() : have_blank_line_(true), console_locked_(false) {
       }
     }
   }
+  // A Windows console needs the escape sequences enabled just above.
+  supports_cursor_movement_ = supports_color_;
+#else
+  supports_cursor_movement_ = smart_terminal_;
 #endif
   if (!supports_color_) {
     // NO_COLOR and CLICOLOR_FORCE: NO_COLOR "overrides" CLICOLOR_FORCE
