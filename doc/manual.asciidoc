@@ -1133,6 +1133,10 @@ rule link
 
 build myapp.exe: link a.obj b.obj [possibly many other .obj files]
 ----
+`uncounted`:: if present, edges will not be included in the total and finished
+  edge counts. They will still be included in the running count. This is
+  intended for auxiliary per-source-file rules (such as `dyndep` scans) that
+  would othewise significantly distort the edge count and average edge time.
 
 [[ref_rule_command]]
 Interpretation of the `command` variable

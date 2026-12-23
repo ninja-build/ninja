@@ -4909,3 +4909,40 @@ build d: cp c
   EXPECT_EQ("b: X", content);
   EXPECT_EQ("", err);
 }
+
+TEST_F(BuildTest, UncountedEdge) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+"build out: cat in\n"
+"  uncounted = 1\n"
+"build out2: cat in\n"
+"build out3: cat mid mid2\n"
+"build mid: cat in\n"
+"  uncounted = 1\n"
+"build mid2: cat in\n"
+));
+  fs_.Create("in", "");
+
+  EXPECT_EQ("[0/0]", status_.FormatProgressStatus("[%f/%t]", 0));
+
+  string err;
+  ASSERT_TRUE(builder_.AddTarget("out", &err));
+  EXPECT_EQ("", err);
+
+  EXPECT_EQ("[0/0]", status_.FormatProgressStatus("[%f/%t]", 0));
+
+  ASSERT_TRUE(builder_.AddTarget("out2", &err));
+  EXPECT_EQ("", err);
+
+  EXPECT_EQ("[0/1]", status_.FormatProgressStatus("[%f/%t]", 0));
+
+  ASSERT_TRUE(builder_.AddTarget("out3", &err));
+  EXPECT_EQ("", err);
+
+  EXPECT_EQ("[0/3]", status_.FormatProgressStatus("[%f/%t]", 0));
+
+  EXPECT_EQ(builder_.Build(&err), ExitSuccess);
+  EXPECT_EQ("", err);
+  err.clear();
+
+  EXPECT_EQ("[3/3]", status_.FormatProgressStatus("[%f/%t]", 0));
+}
