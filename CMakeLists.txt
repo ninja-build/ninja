@@ -290,6 +290,7 @@ if(BUILD_TESTING)
     src/missing_deps_test.cc
     src/ninja_test.cc
     src/state_test.cc
+    src/status_test.cc
     src/string_piece_test.cc
     src/string_piece_util_test.cc
     src/subprocess_test.cc

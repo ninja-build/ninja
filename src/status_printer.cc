@@ -40,6 +40,8 @@
 using namespace std;
 
 namespace {
+constexpr char kDefaultProgressStatusFormat[] = "[%f/%t] ";
+
 /// Env that resolves variables in a `--status` format string by asking
 /// the StatusPrinter for their current value. `$description` is handled
 /// here because its value is per-edge state passed in at print time.
@@ -82,7 +84,7 @@ StatusPrinter::StatusPrinter(const BuildConfig& config)
   } else {
     progress_status_format_ = getenv("NINJA_STATUS");
     if (!progress_status_format_)
-      progress_status_format_ = "[%f/%t] ";
+      progress_status_format_ = kDefaultProgressStatusFormat;
   }
 }
 
@@ -521,6 +523,14 @@ int StatusPrinter::FinishedEdgesForStatus() const {
   return finished_edges_ + finished_display_adjust_;
 }
 
+bool StatusPrinter::UsesDefaultStepTotalStatusFormat() const {
+  if (status_eval_)
+    return false;
+  if (!progress_status_format_)
+    return false;
+  return strcmp(progress_status_format_, kDefaultProgressStatusFormat) == 0;
+}
+
 void StatusPrinter::PrintStatus(const Edge* edge, int64_t time_millis,
                                 bool count_edge_as_finished) {
   if (explanations_) {
@@ -532,7 +542,8 @@ void StatusPrinter::PrintStatus(const Edge* edge, int64_t time_millis,
     return;
 
   RecalculateProgressPrediction();
-  finished_display_adjust_ = count_edge_as_finished ? 1 : 0;
+  finished_display_adjust_ =
+      (count_edge_as_finished && UsesDefaultStepTotalStatusFormat()) ? 1 : 0;
 
   bool force_full_command = config_.verbosity == BuildConfig::VERBOSE;
 
