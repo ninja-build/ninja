@@ -409,15 +409,17 @@ _Note that a given input may appear for several targets if it is used by more
 than one targets._
 _Available since Ninja 1.13._
 
-`clean`:: remove built files. By default, it removes all built files
-except for those created by the generator.  Adding the `-g` flag also
-removes built files created by the generator (see <<ref_rule,the rule
-reference for the +generator+ attribute>>).  Additional arguments are
-targets, which removes the given targets and recursively all files
-built for them.
+`clean`:: remove built files. With no targets or rules, it removes all
+built files except those produced by generator rules. Add `-g` to include
+these files (see <<ref_rule,the rule reference for the +generator+ attribute>>).
++
+When given targets, it removes the named outputs and any other outputs from
+the same build statements. It also recursively removes files built for the
+targets' dependencies.
 +
 If used like +ninja -t clean -r _rules_+ it removes all files built using
-the given rules.
+the given rules. Cleaning by target or rule includes generator outputs in
+that selection without `-g`.
 +
 Files created but not referenced in the graph are not removed. This
 tool takes in account the +-v+ and the +-n+ options (note that +-n+
