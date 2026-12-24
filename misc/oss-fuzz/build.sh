@@ -20,6 +20,10 @@ cmake --build build-cmake
 
 cd $SRC/ninja/misc
 
+# Compile each fuzzer
+for fuzzer in depfile_fuzzer build_log_fuzzer deps_log_fuzzer util_fuzzer graph_fuzzer; do
+    $CXX $CXXFLAGS -fdiagnostics-color -I/src/ninja/src -o ${fuzzer}.o -c ${fuzzer}.cc
+done
 $CXX $CXXFLAGS -fdiagnostics-color -I/src/ninja/src -o fuzzer.o -c manifest_fuzzer.cc
 $CXX $CXXFLAGS -fdiagnostics-color -I/src/ninja/src -o depfile_parser_fuzzer.o -c oss-fuzz/depfile_parser_fuzzer.cc
 
@@ -27,6 +31,9 @@ $CXX $CXXFLAGS -fdiagnostics-color -I/src/ninja/src -o depfile_parser_fuzzer.o -
 # harness links deterministically against exactly one LLVMFuzzerTestOneInput.
 find ../build-cmake -name "*.o" -exec ar rcs fuzz_lib.a {} \;
 
+for fuzzer in depfile_fuzzer build_log_fuzzer deps_log_fuzzer util_fuzzer graph_fuzzer; do
+    $CXX $CXXFLAGS $LIB_FUZZING_ENGINE ${fuzzer}.o -o $OUT/${fuzzer} fuzz_lib.a
+done
 $CXX $CXXFLAGS $LIB_FUZZING_ENGINE fuzzer.o -o $OUT/fuzzer fuzz_lib.a
 $CXX $CXXFLAGS $LIB_FUZZING_ENGINE depfile_parser_fuzzer.o -o $OUT/depfile_parser_fuzzer fuzz_lib.a
 
