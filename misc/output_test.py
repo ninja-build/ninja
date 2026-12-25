@@ -722,6 +722,28 @@ build foo: sleep
                     proc.wait()
                     self.assertEqual(proc.returncode, 130, msg=f"For signal {signum}")
 
+    def test_issue_1336(self) -> None:
+        # Console-pool edges print their status when they start, before the
+        # edge has finished. The step count must still include that edge
+        # (#1336); otherwise the last step is numbered one too low.
+        print_lines = ('rule echo\n'
+                       '  command = echo\n'
+                       '  pool = console\n'
+                       'build a: echo\n')
+        self.assertEqual(run(print_lines, pipe=True), '[1/1] echo\n\n')
+
+    def test_console_pool_custom_status_finished_before_completion(self) -> None:
+        # Custom $NINJA_STATUS must not treat a running console-pool edge as
+        # finished (#1336 fix is limited to the default [%f/%t] format).
+        print_lines = ('rule echo\n'
+                       '  command = echo hi\n'
+                       '  pool = console\n'
+                       'build a: echo\n')
+        env = dict(default_env)
+        env['NINJA_STATUS'] = '[started=%s running=%r finished=%f total=%t] '
+        out = run(print_lines, pipe=True, env=env)
+        self.assertIn('[started=1 running=1 finished=0 total=1] echo hi', out)
+
 
 if __name__ == '__main__':
     unittest.main()
