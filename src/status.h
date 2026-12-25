@@ -15,6 +15,7 @@
 #ifndef NINJA_STATUS_H_
 #define NINJA_STATUS_H_
 
+#include <cstdint>
 #include <string>
 #include "exit_status.h"
 
