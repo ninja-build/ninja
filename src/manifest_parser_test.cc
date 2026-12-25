@@ -418,6 +418,19 @@ TEST_F(ParserTest, DuplicateEdgeInIncludedFile) {
   EXPECT_EQ("sub.ninja:5: multiple rules generate out1\n", err);
 }
 
+TEST_F(ParserTest, PhonyBindingDoesNotOverrideInputBinding) {
+  ASSERT_NO_FATAL_FAILURE(
+      AssertParse("rule link\n"
+                  "  command = cc $in $linkflags -o $out\n"
+                  "build program: link main.o\n"
+                  "  linkflags = -lm\n"
+                  "build all: phony program\n"
+                  "  linkflags = -lpthread\n"));
+
+  ASSERT_EQ(2u, state.edges_.size());
+  EXPECT_EQ("cc main.o -lm -o program", state.edges_[0]->EvaluateCommand());
+}
+
 TEST_F(ParserTest, PhonySelfReferenceIgnored) {
   ASSERT_NO_FATAL_FAILURE(AssertParse(
 "build a: phony a\n"
