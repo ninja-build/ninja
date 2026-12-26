@@ -15,6 +15,7 @@
 #ifndef NINJA_BUILD_H_
 #define NINJA_BUILD_H_
 
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -93,8 +94,7 @@ struct Plan {
                      std::string* err);
 
   /// Enumerate possible steps we want for an edge.
-  enum Want
-  {
+  enum WantState {
     /// We do not want to build the edge, but we might want to build one of
     /// its dependents.
     kWantNothing,
@@ -106,6 +106,11 @@ struct Plan {
   };
 
  private:
+  struct Want {
+    WantState state = kWantNothing;
+    std::uint32_t blocked_input = 0;
+  };
+
   void ComputeCriticalPath();
   bool RefreshDyndepDependents(DependencyScan* scan,
                                const std::vector<Node*>& dyndep_nodes,
