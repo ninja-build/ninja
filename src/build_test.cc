@@ -1531,6 +1531,27 @@ TEST_F(BuildTest, SwallowFailuresLimit) {
   ASSERT_EQ("cannot make progress due to previous errors", err);
 }
 
+#ifdef _WIN32
+TEST_F(BuildTest, FailedLaunchCountsTowardsFailureLimit) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+    "rule missing\n"
+    "  command = ninja_no_such_command\n"
+    "build out1: missing\n"
+    "build out2: missing\n"
+    "build out3: missing\n"
+    "build all: phony out1 out2 out3\n"));
+
+  // Use the real runner: CreateProcess fails before a child starts.
+  config_.parallelism = 3;
+  config_.failures_allowed = 2;
+  Builder builder(&state_, config_, nullptr, nullptr, &fs_, &status_, 0);
+  std::string err;
+  ASSERT_TRUE(builder.AddTarget("all", &err)) << err;
+  EXPECT_EQ(ExitFailure, builder.Build(&err));
+  EXPECT_EQ("2", status_.FormatProgressStatus("%f", 0));
+}
+#endif
+
 TEST_F(BuildTest, SwallowFailuresPool) {
   ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
 "pool failpool\n"
