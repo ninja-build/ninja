@@ -230,11 +230,8 @@ bool Plan::AddSubTarget(const Node* node, const Node* dependent, string* err,
   if (edge->outputs_ready())
     return false;  // Don't need to do anything.
 
-  // If an entry in want_ does not already exist for edge, create an entry which
-  // maps to kWantNothing, indicating that we do not want to build this entry itself.
-  pair<map<Edge*, Want>::iterator, bool> want_ins =
-    want_.insert(make_pair(edge, kWantNothing));
-  Want& want = want_ins.first->second;
+  auto want_ins = want_.insert(std::make_pair(edge, Want{}));
+  WantState& want = want_ins.first->second.state;
 
   if (added_edges && want == kWantToFinish)
     return false;  // Don't need to do anything with already-scheduled edge.
@@ -289,15 +286,15 @@ Edge* Plan::FindWork() {
 }
 
 void Plan::ScheduleWork(map<Edge*, Want>::iterator want_e) {
-  if (want_e->second == kWantToFinish) {
+  if (want_e->second.state == kWantToFinish) {
     // This edge has already been scheduled.  We can get here again if an edge
     // and one of its dependencies share an order-only input, or if a node
     // duplicates an out edge (see https://github.com/ninja-build/ninja/pull/519).
     // Avoid scheduling the work again.
     return;
   }
-  assert(want_e->second == kWantToStart);
-  want_e->second = kWantToFinish;
+  assert(want_e->second.state == kWantToStart);
+  want_e->second.state = kWantToFinish;
 
   Edge* edge = want_e->first;
   Pool* pool = edge->pool();
@@ -313,7 +310,7 @@ void Plan::ScheduleWork(map<Edge*, Want>::iterator want_e) {
 bool Plan::EdgeFinished(Edge* edge, EdgeResult result, string* err) {
   map<Edge*, Want>::iterator e = want_.find(edge);
   assert(e != want_.end());
-  bool directly_wanted = e->second != kWantNothing;
+  bool directly_wanted = e->second.state != kWantNothing;
 
   // See if this job frees up any delayed jobs.
   if (directly_wanted)
@@ -364,8 +361,8 @@ bool Plan::NodeFinished(Node* node, string* err) {
 
 bool Plan::EdgeMaybeReady(map<Edge*, Want>::iterator want_e, string* err) {
   Edge* edge = want_e->first;
-  if (edge->AllInputsReady()) {
-    if (want_e->second != kWantNothing) {
+  if (edge->AllInputsReady(&want_e->second.blocked_input)) {
+    if (want_e->second.state != kWantNothing) {
       ScheduleWork(want_e);
     } else {
       // We do not need to build this edge, but we might need to build one of
@@ -397,7 +394,7 @@ bool Plan::CleanNode(DependencyScan* scan, Node* node,
 
     // Don't process edges that we don't actually want.
     map<Edge*, Want>::iterator want_e = want_.find(out_edge);
-    if (want_e == want_.end() || want_e->second == kWantNothing)
+    if (want_e == want_.end() || want_e->second.state == kWantNothing)
       continue;
 
     // Don't attempt to clean an edge if it failed to load deps.
@@ -439,7 +436,7 @@ bool Plan::CleanNode(DependencyScan* scan, Node* node,
             return false;
         }
 
-        want_e->second = kWantNothing;
+        want_e->second.state = kWantNothing;
         --wanted_edges_;
         if (!out_edge->is_phony()) {
           --command_edges_;
@@ -646,8 +643,8 @@ bool Plan::RefreshDyndepDependents(DependencyScan* scan,
     assert(edge && !edge->outputs_ready());
     map<Edge*, Want>::iterator want_e = want_.find(edge);
     assert(want_e != want_.end());
-    if (want_e->second == kWantNothing) {
-      want_e->second = kWantToStart;
+    if (want_e->second.state == kWantNothing) {
+      want_e->second.state = kWantToStart;
       EdgeWanted(edge);
     }
   }
@@ -789,8 +786,9 @@ void Plan::ScheduleInitialEdges() {
   for (std::map<Edge*, Plan::Want>::iterator it = want_.begin(),
            end = want_.end(); it != end; ++it) {
     Edge* edge = it->first;
-    Plan::Want want = it->second;
-    if (want == kWantToStart && edge->AllInputsReady()) {
+    Want& want = it->second;
+    if (want.state == kWantToStart &&
+        edge->AllInputsReady(&want.blocked_input)) {
       Pool* pool = edge->pool();
       if (pool->ShouldDelayEdge()) {
         pool->DelayEdge(edge);
@@ -818,7 +816,7 @@ void Plan::PrepareQueue() {
 void Plan::Dump() const {
   printf("pending: %d\n", (int)want_.size());
   for (map<Edge*, Want>::const_iterator e = want_.begin(); e != want_.end(); ++e) {
-    if (e->second != kWantNothing)
+    if (e->second.state != kWantNothing)
       printf("want ");
     e->first->Dump();
   }

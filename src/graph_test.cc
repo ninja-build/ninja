@@ -870,6 +870,29 @@ TEST_F(GraphTest, DyndepLoadMultiple) {
   EXPECT_EQ(edge2, in2imp->out_edges()[0]);
 }
 
+TEST_F(GraphTest, AllInputsReadyAfterDyndep) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
+                                      "build a: cat src\n"
+                                      "build b: cat src\n"
+                                      "build out: cat src || dd b\n"
+                                      "  dyndep = dd\n"));
+  Edge* edge = GetNode("out")->in_edge();
+  std::uint32_t blocked = 0;
+  EXPECT_FALSE(edge->AllInputsReady(&blocked));
+
+  // The new implicit input precedes the order-only input we waited for.
+  fs_.Create("dd",
+             "ninja_dyndep_version = 1\n"
+             "build out: dyndep | a\n");
+  std::string err;
+  ASSERT_TRUE(scan_.LoadDyndeps(GetNode("dd"), &err)) << err;
+  GetNode("b")->in_edge()->outputs_ready_ = true;
+  EXPECT_FALSE(edge->AllInputsReady(&blocked));
+  EXPECT_EQ(1u, blocked);
+  GetNode("a")->in_edge()->outputs_ready_ = true;
+  EXPECT_TRUE(edge->AllInputsReady(&blocked));
+}
+
 TEST_F(GraphTest, DyndepRestatWithRuleBinding) {
   ASSERT_NO_FATAL_FAILURE(AssertParse(&state_,
                                       "rule r\n"

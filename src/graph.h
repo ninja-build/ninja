@@ -16,6 +16,7 @@
 #define NINJA_GRAPH_H_
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <queue>
 #include <set>
@@ -189,7 +190,8 @@ struct Edge {
   Edge() = default;
 
   /// Return true if all inputs' in-edges are ready.
-  bool AllInputsReady() const;
+  /// Start at \a blocked_input and update it to the first unready input found.
+  bool AllInputsReady(std::uint32_t* blocked_input) const;
 
   /// Expand all variables in a command and return it as a string.
   /// If incl_rsp_file is enabled, the string will also contain the

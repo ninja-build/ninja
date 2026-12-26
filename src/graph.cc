@@ -676,11 +676,20 @@ DependencyScan::RecomputeDirtyRestatInput(Edge* edge,
   return DirtyEdge{ *new_deps };
 }
 
-bool Edge::AllInputsReady() const {
-  for (vector<Node*>::const_iterator i = inputs_.begin();
-       i != inputs_.end(); ++i) {
-    if ((*i)->in_edge() && !(*i)->in_edge()->outputs_ready())
+bool Edge::AllInputsReady(std::uint32_t* blocked_input) const {
+  // Each completed input can trigger another check. Resume at the last
+  // blocker to avoid scanning the same ready prefix each time. Inputs can
+  // change during the build, so wrap around before declaring the edge ready.
+  const size_t count = inputs_.size();
+  size_t i = *blocked_input < count ? *blocked_input : 0;
+  for (size_t left = count; left > 0; --left) {
+    const Edge* producer = inputs_[i]->in_edge();
+    if (producer && !producer->outputs_ready()) {
+      *blocked_input = static_cast<std::uint32_t>(i);
       return false;
+    }
+    if (++i == count)
+      i = 0;
   }
   return true;
 }
