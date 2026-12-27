@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
 #include "getopt.h"
@@ -1049,11 +1050,23 @@ std::string EvaluateCommandWithRspfile(const Edge* edge,
   if (rspfile.empty())
     return command;
 
+  // An unrelated argument can mention the filename before its invocation.
+  constexpr std::string_view prefixes[] = {"@", "-f ", "--option-file="};
+  size_t prefix_length = 0;
   size_t index = command.find(rspfile);
-  if (index == 0 || index == string::npos ||
-      (command[index - 1] != '@' &&
-       command.find("--option-file=") != index - 14 &&
-       command.find("-f ") != index - 3))
+  while (index != std::string::npos) {
+    for (const auto prefix : prefixes) {
+      if (index >= prefix.size() &&
+          command.compare(index - prefix.size(), prefix.size(), prefix) == 0) {
+        prefix_length = prefix.size();
+        break;
+      }
+    }
+    if (prefix_length != 0)
+      break;
+    index = command.find(rspfile, index + 1);
+  }
+  if (index == std::string::npos)
     return command;
 
   string rspfile_content = edge->GetBinding("rspfile_content");
@@ -1063,13 +1076,8 @@ std::string EvaluateCommandWithRspfile(const Edge* edge,
     rspfile_content.replace(newline_index, 1, 1, ' ');
     ++newline_index;
   }
-  if (command[index - 1] == '@') {
-    command.replace(index - 1, rspfile.length() + 1, rspfile_content);
-  } else if (command.find("-f ") == index - 3) {
-    command.replace(index - 3, rspfile.length() + 3, rspfile_content);
-  } else {  // --option-file syntax
-    command.replace(index - 14, rspfile.length() + 14, rspfile_content);
-  }
+  command.replace(index - prefix_length, prefix_length + rspfile.size(),
+                  rspfile_content);
   return command;
 }
 

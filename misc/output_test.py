@@ -5,6 +5,7 @@
 In order to simulate a smart terminal it uses the 'script' command.
 """
 
+import json
 import os
 import platform
 import re
@@ -495,6 +496,25 @@ out 2
           f'''in1\0out1\0out 2\0'''
         )
 
+
+    def test_compdb_expand_rspfile_after_other_occurrence(self) -> None:
+        plan = '''
+rule cc
+  command = cc -DRESPONSE_FILE=$rspfile {prefix}$rspfile -c $in -o $out
+  rspfile = $out.rsp
+  rspfile_content = -Iinclude -O2
+build output.o: cc input.cc
+'''
+        for prefix in ('@', '-f ', '--option-file='):
+            with self.subTest(prefix=prefix), BuildDir(plan.format(prefix=prefix)) as b:
+                for tool, target in (('compdb', 'cc'), ('compdb-targets', 'output.o')):
+                    with self.subTest(tool=tool):
+                        original = json.loads(b.run(f'-t {tool} {target}', pipe=True))
+                        self.assertEqual(original[0]['command'],
+                            f'cc -DRESPONSE_FILE=output.o.rsp {prefix}output.o.rsp -c input.cc -o output.o')
+                        expanded = json.loads(b.run(f'-t {tool} -x {target}', pipe=True))
+                        self.assertEqual(expanded[0]['command'],
+                            'cc -DRESPONSE_FILE=output.o.rsp -Iinclude -O2 -c input.cc -o output.o')
 
     def test_tool_compdb_targets(self) -> None:
         plan = '''
