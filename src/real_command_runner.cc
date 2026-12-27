@@ -58,6 +58,13 @@ void RealCommandRunner::Abort() {
 }
 
 size_t RealCommandRunner::CanRunMore() const {
+#ifdef _WIN32
+  // CreateProcess can fail synchronously. Let the builder count the failure
+  // against -k before starting another command.
+  if (subprocs_.HasFinished())
+    return 0;
+#endif
+
   size_t subproc_number =
       subprocs_.running_.size() + subprocs_.finished_.size();
 

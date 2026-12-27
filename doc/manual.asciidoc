@@ -1156,6 +1156,10 @@ multiple commands), make the command execute the Windows shell by
 prefixing the command with `cmd /c`. Ninja may error with "invalid parameter"
 which usually indicates that the command line length has been exceeded.
 
+If `CreateProcess` cannot find the executable, Ninja counts the failure
+toward the `-k` limit before starting another command. Commands already
+running are allowed to finish.
+
 [[ref_outputs]]
 Build outputs
 ~~~~~~~~~~~~~
