@@ -84,9 +84,8 @@ struct AnsiColorSequenceIterator {
     if (!seq)
       return false;
 
-    // The smallest possible color sequence if '\x1c[0m` and has four
-    // characters.
-    if (seq + 4 > input_end_)
+    // The shortest color sequence is ESC [ m (reset with no parameters).
+    if (input_end_ - seq < 3)
       return false;
 
     if (seq[1] != '[')
