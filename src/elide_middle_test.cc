@@ -55,6 +55,13 @@ TEST(ElideMiddle, ElideInTheMiddle) {
 #define RED "\x1b[1;31m"
 #define RESET "\x1b[0m"
 
+TEST(ElideMiddle, KeepsShortResetAtEnd) {
+  std::string input = "ready" NOTHING;
+  EXPECT_EQ(input, ElideMiddle(input, 5));
+  EXPECT_EQ("...y" NOTHING, ElideMiddle(input, 4));
+  EXPECT_EQ(NOTHING, ElideMiddle(input, 0));
+}
+
 TEST(ElideMiddle, ElideAnsiEscapeCodes) {
   std::string input = "012345" MAGENTA "67890123456789";
   EXPECT_EQ("012..." MAGENTA "6789", ElideMiddle(input, 10));
