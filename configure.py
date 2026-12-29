@@ -726,7 +726,7 @@ n.rule('asciidoc',
        command='asciidoc -b docbook -d book -o $out $in',
        description='ASCIIDOC $out')
 n.rule('xsltproc',
-       command='xsltproc --nonet doc/docbook.xsl $in > $out',
+       command='xsltproc --nonet "%s" $in > $out' % doc('docbook.xsl'),
        description='XSLTPROC $out')
 docbookxml = n.build(built('manual.xml'), 'asciidoc', doc('manual.asciidoc'))
 manual = n.build(doc('manual.html'), 'xsltproc', docbookxml,
@@ -736,7 +736,7 @@ n.build('manual', 'phony',
 n.newline()
 
 n.rule('dblatex',
-       command='dblatex -q -o $out -p doc/dblatex.xsl $in',
+       command='dblatex -q -o $out -p "%s" $in' % doc('dblatex.xsl'),
        description='DBLATEX $out')
 n.build(doc('manual.pdf'), 'dblatex', docbookxml,
         implicit=[doc('dblatex.xsl')])
