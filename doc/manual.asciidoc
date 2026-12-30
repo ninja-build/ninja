@@ -1120,6 +1120,11 @@ keys.
   command and delete the file after successful execution of the
   command.
 +
+To inspect the response file after the command succeeds, run an actual
+build with `-d keeprsp`, for example `ninja -d keeprsp -v myapp.exe`.
+Choose a target that needs rebuilding so that Ninja runs the command
+and writes its response file.
++
 This is particularly useful on Windows, where the maximum length of
 a command line is limited and response files must be used instead.
 +
