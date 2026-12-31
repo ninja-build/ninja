@@ -288,6 +288,32 @@ build zoo: touch bar
             except subprocess.CalledProcessError as err:
                 self.fail("non-zero exit code with: " + err.output)
 
+    def test_issue_2466(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'build.ninja'), 'w'):
+                pass
+
+            for version, expected in (
+                ((1).to_bytes(4, sys.byteorder),
+                 "ninja: warning: deps log version change; rebuilding"),
+                ((3).to_bytes(4, sys.byteorder),
+                 "ninja: warning: bad deps log signature or version; starting over"),
+            ):
+                with open(os.path.join(d, '.ninja_deps'), 'wb') as f:
+                    f.write(b'# ninjadeps\n' + version)
+
+                try:
+                    output = subprocess.check_output([NINJA_PATH, '-t', 'recompact'],
+                                                     cwd=d,
+                                                     env=default_env,
+                                                     stderr=subprocess.STDOUT,
+                                                     text=True
+                                                     )
+
+                    self.assertEqual(output.strip(), expected)
+                except subprocess.CalledProcessError as err:
+                    self.fail("non-zero exit code with: " + err.output)
+
     def test_pr_2540(self)->None:
         py = sys.executable
         plan = f'''\

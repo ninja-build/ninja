@@ -180,9 +180,9 @@ LoadStatus DepsLog::Load(const string& path, State* state, string* err) {
       *err = "bad deps log signature or version; starting over";
     fclose(f);
     platformAwareUnlink(path.c_str());
-    // Don't report this as a failure.  An empty deps log will cause
+    // Don't report this as a failure. A missing deps log will cause
     // us to rebuild the outputs anyway.
-    return LOAD_SUCCESS;
+    return LOAD_NOT_FOUND;
   }
 
   long offset = ftell(f);

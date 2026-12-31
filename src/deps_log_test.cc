@@ -371,7 +371,7 @@ TEST_F(DepsLogTest, InvalidHeader) {
     string err;
     DepsLog log;
     State state;
-    ASSERT_TRUE(log.Load(kTestFilename, &state, &err));
+    ASSERT_EQ(LOAD_NOT_FOUND, log.Load(kTestFilename, &state, &err));
     EXPECT_EQ("bad deps log signature or version; starting over", err);
   }
 }
@@ -649,7 +649,7 @@ TEST_F(DepsLogTest, MalformedDepsLog) {
     State state;
     DepsLog log;
     err.clear();
-    ASSERT_EQ(LOAD_SUCCESS, log.Load(kBadLogFile, &state, &err));
+    ASSERT_EQ(LOAD_NOT_FOUND, log.Load(kBadLogFile, &state, &err));
     ASSERT_EQ("bad deps log signature or version; starting over", err);
   }
 
@@ -660,7 +660,7 @@ TEST_F(DepsLogTest, MalformedDepsLog) {
     State state;
     DepsLog log;
     err.clear();
-    ASSERT_EQ(LOAD_SUCCESS, log.Load(kBadLogFile, &state, &err));
+    ASSERT_EQ(LOAD_NOT_FOUND, log.Load(kBadLogFile, &state, &err));
     ASSERT_EQ("bad deps log signature or version; starting over", err);
   }
 
