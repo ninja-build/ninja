@@ -153,7 +153,7 @@ void DepsLog::Close() {
 
 LoadStatus DepsLog::Load(const string& path, State* state, string* err) {
   METRIC_RECORD(".ninja_deps load");
-  char buf[kMaxRecordSize + 1];
+  alignas(int) char buf[kMaxRecordSize + 1];
   FILE* f = fopen(path.c_str(), "rb");
   if (!f) {
     if (errno == ENOENT)
@@ -251,6 +251,10 @@ LoadStatus DepsLog::Load(const string& path, State* state, string* err) {
       if (!UpdateDeps(out_id, deps))
         ++unique_dep_record_count;
     } else {
+      if ((size % 4) != 0) {
+        read_failed = true;
+        break;
+      }
       int path_size = size - 4;
       if (path_size <= 0) {
         read_failed = true;
@@ -274,7 +278,8 @@ LoadStatus DepsLog::Load(const string& path, State* state, string* err) {
       // happen if two ninja processes write to the same deps log concurrently.
       // (This uses unary complement to make the checksum look less like a
       // dependency record entry.)
-      unsigned checksum = *reinterpret_cast<unsigned*>(buf + size - 4);
+      unsigned checksum = 0;
+      memcpy(&checksum, buf + size - 4, sizeof(checksum));
       int expected_id = ~checksum;
       int id = static_cast<int>(nodes_.size());
       if (id != expected_id || node->id() >= 0) {
