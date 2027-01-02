@@ -689,8 +689,18 @@ int NinjaMain::ToolTargets(const Options* options, int argc, char* argv[]) {
       else
         return ToolTargetsList(&state_, rule);
     } else if (mode == "depth") {
-      if (argc > 1)
-        depth = atoi(argv[1]);
+      if (argc > 1) {
+        char* end;
+        errno = 0;
+        const long value = strtol(argv[1], &end, 10);
+        // As with atoi(), allow whitespace around the integer.
+        if (end == argv[1] || errno == ERANGE || value > INT_MAX ||
+            end[strspn(end, " \t\n\r\f\v")] != '\0') {
+          Error("invalid target depth '%s': expected an integer", argv[1]);
+          return 1;
+        }
+        depth = value < 0 ? 0 : static_cast<int>(value);
+      }
     } else if (mode == "all") {
       return ToolTargetsList(&state_);
     } else {
