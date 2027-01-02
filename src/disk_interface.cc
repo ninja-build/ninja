@@ -182,11 +182,11 @@ bool DiskInterface::MakeDirs(const string& path) {
     return true;  // Reached root; assume it's there.
   string err;
   TimeStamp mtime = Stat(dir, &err);
-  if (mtime < 0) {
+  if (mtime == -1) {
     Error("%s", err.c_str());
     return false;
   }
-  if (mtime > 0)
+  if (mtime != 0)
     return true;  // Exists already; we're done.
 
   // Directory doesn't exist.  Try creating its parent first.
